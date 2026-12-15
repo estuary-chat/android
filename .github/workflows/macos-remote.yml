@@ -1,0 +1,114 @@
+# A Mac to try Estuary on by hand: a GitHub macOS runner with the app from the latest macOS build
+# (macos.yml; nothing is built here) installed and its screen shared over Tailscale, for as long
+# as asked. Then the runner is wiped. Started by hand: Actions › macOS remote session › Run
+# workflow (GitHub offers that button only for workflows on the default branch).
+#
+# Needs two repository secrets (Settings › Secrets and variables › Actions):
+#   TS_AUTHKEY        a Tailscale auth key (ephemeral; one-time or reusable) of the tailnet the
+#                     computer you connect from is in
+#   MAC_VNC_PASSWORD  the screen-sharing password, up to 8 characters (VNC's own limit)
+# Then connect a VNC viewer (TigerVNC, RealVNC Viewer) to the address the "Connect now" step
+# shows, port 5900, with that password. Cancel the run to end it sooner.
+#
+# The screen is shared only inside your tailnet. GitHub's terms allow Actions only to develop and
+# test the app: keep sessions to that.
+
+name: macOS remote session
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long to keep the Mac, in minutes (up to 300)
+        default: '60'
+      build_run:
+        description: Run ID of the macOS build whose DMG to use (empty = the latest successful one)
+        default: ''
+
+permissions:
+  contents: read
+  actions: read # the DMG from the build's run
+
+concurrency:
+  group: macos-remote
+  cancel-in-progress: false
+
+jobs:
+  session:
+    runs-on: macos-15
+    timeout-minutes: 330
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Secrets present
+        env:
+          TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+          VNC_PASSWORD: ${{ secrets.MAC_VNC_PASSWORD }}
+        run: |
+          [ -n "$TS_AUTHKEY" ] || { echo "::error::Add the TS_AUTHKEY secret (a Tailscale auth key)"; exit 1; }
+          [ -n "$VNC_PASSWORD" ] || { echo "::error::Add the MAC_VNC_PASSWORD secret (up to 8 characters)"; exit 1; }
+          [ "${#VNC_PASSWORD}" -le 8 ] || echo "::warning::VNC uses only the first 8 characters of MAC_VNC_PASSWORD"
+
+      # The DMG a macOS build made (artifacts are kept 14 days).
+      - name: Install Estuary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.build_run }}
+        run: |
+          run="$BUILD_RUN"
+          if [ -z "$run" ]; then
+            run="$(gh run list -R "$GITHUB_REPOSITORY" --workflow macos.yml --status success --limit 1 --json databaseId -q '.[0].databaseId')"
+          fi
+          [[ "$run" =~ ^[0-9]+$ ]] || { echo "::error::No macOS build run to take the DMG from (build_run: a run ID)"; exit 1; }
+          echo "The DMG of run $run"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n estuary-macos-arm64 -D dmg
+          dmg="$(find dmg -name '*.dmg' | head -n 1)"
+          [ -n "$dmg" ] || { echo "::error::Run $run has no DMG"; exit 1; }
+          mount="$(hdiutil attach -nobrowse -readonly "$dmg" | awk -F'\t' '/\/Volumes\// { print $NF }')"
+          app="$(find "$mount" -maxdepth 1 -name '*.app' | head -n 1)"
+          [ -n "$app" ] || { echo "::error::The DMG has no app"; exit 1; }
+          cp -R "$app" /Applications/
+          hdiutil detach "$mount" > /dev/null
+
+      # Screen Sharing for any VNC viewer, with the password (VNC's own authentication; the
+      # viewer needn't speak Apple's). No screen saver or sleep while it's in use.
+      - name: Share the screen
+        env:
+          VNC_PASSWORD: ${{ secrets.MAC_VNC_PASSWORD }}
+        run: |
+          kickstart=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
+          sudo "$kickstart" -activate -configure -allowAccessFor -allUsers -privs -all \
+            -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "$VNC_PASSWORD" \
+            -restart -agent -console > /dev/null
+          defaults -currentHost write com.apple.screensaver idleTime 0
+          sudo pmset -a displaysleep 0 sleep 0 || true
+          for _ in $(seq 1 15); do
+            sudo lsof -nP -iTCP:5900 -sTCP:LISTEN > /dev/null && break
+            sleep 2
+          done
+          sudo lsof -nP -iTCP:5900 -sTCP:LISTEN > /dev/null || { echo "::error::Screen Sharing isn't listening on port 5900"; exit 1; }
+
+      - name: Join Tailscale
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: estuary-mac-${{ github.run_number }}
+
+      # Estuary started, and the Mac kept for the time asked.
+      - name: Connect now
+        env:
+          MINUTES: ${{ inputs.minutes }}
+          HOST: estuary-mac-${{ github.run_number }}
+        run: |
+          minutes="$MINUTES"
+          [[ "$minutes" =~ ^[0-9]+$ ]] || minutes=60
+          (( minutes <= 300 )) || minutes=300
+          open -a /Applications/Estuary.app || echo "::warning::Estuary didn't start; open it from Applications"
+          ip="$(tailscale ip -4 2>/dev/null | head -n 1 || true)"
+          echo "::notice::VNC viewer: ${ip:-$HOST}:5900 (machine $HOST in your tailnet), password MAC_VNC_PASSWORD. Open for $minutes minutes; cancel the run to end it sooner."
+          end=$(( $(date +%s) + minutes * 60 ))
+          while [ "$(date +%s)" -lt "$end" ]; do
+            echo "$(( (end - $(date +%s) + 59) / 60 )) minutes left"
+            sleep 300
+          done
