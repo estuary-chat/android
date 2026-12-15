@@ -230,14 +230,13 @@ fun NotificationSettingsScreen(accountId: String, onBack: () -> Unit, modifier: 
                     )
                     settings.keywords.forEach { keyword ->
                         ListItem(
-                            headlineContent = { Text(keyword) },
                             trailingContent = {
                                 IconButton(onClick = { viewModel.removeKeyword(keyword) }, enabled = !state.busy) {
                                     Icon(Icons.Default.Close, stringResource(Res.string.matrix_notif_remove_keyword, keyword))
                                 }
                             },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        )
+                        ) { Text(keyword) }
                     }
                     InfoRow(Icons.Default.Add, stringResource(Res.string.matrix_notif_add_keyword), enabled = !state.busy) { adding = true }
                 }

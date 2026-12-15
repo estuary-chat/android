@@ -51,9 +51,8 @@ fun AboutWhatsNew() {
     val notes = remember { whatsNew.notes() } ?: return
     var open by rememberSaveable { mutableStateOf(false) }
     ListItem(
-        headlineContent = { Text(stringResource(Res.string.about_whats_new, whatsNew.versionName)) },
         modifier = Modifier.clickable { open = true },
-    )
+    ) { Text(stringResource(Res.string.about_whats_new, whatsNew.versionName)) }
     if (open) WhatsNewSheet(whatsNew.versionName, notes, onDismiss = { open = false })
 }
 

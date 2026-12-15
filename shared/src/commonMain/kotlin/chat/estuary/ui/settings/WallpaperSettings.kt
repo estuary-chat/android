@@ -28,7 +28,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
+import chat.estuary.ui.common.ValueSlider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -179,7 +179,7 @@ fun WallpaperSettings(prefs: AppPrefs, store: AppPrefsStore, snackbar: SnackbarH
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Slider(
+                ValueSlider(
                     value = dim,
                     onValueChange = { dim = it },
                     onValueChangeFinished = { store.update { it.copy(wallpaperDim = (dim * 20).roundToInt() / 20f) } },

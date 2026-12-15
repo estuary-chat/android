@@ -677,7 +677,6 @@ fun ChatOptionsSheet(
             }
             val whatsApp = chat.chat.network == NetworkKind.WHATS_APP
             ListItem(
-                headlineContent = { Text(stringResource(Res.string.chat_option_favourite)) },
                 supportingContent = {
                     Text(stringResource(if (whatsApp) Res.string.chat_option_favourite_whatsapp else Res.string.chat_option_favourite_matrix))
                 },
@@ -685,9 +684,8 @@ fun ChatOptionsSheet(
                 trailingContent = { Switch(checked = chat.isFavourite, onCheckedChange = onSetFavourite) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clickable { onSetFavourite(!chat.isFavourite) },
-            )
+            ) { Text(stringResource(Res.string.chat_option_favourite)) }
             ListItem(
-                headlineContent = { Text(stringResource(Res.string.chat_option_low_priority)) },
                 supportingContent = {
                     Text(stringResource(if (whatsApp) Res.string.chat_option_low_priority_whatsapp else Res.string.chat_option_low_priority_matrix))
                 },
@@ -695,7 +693,7 @@ fun ChatOptionsSheet(
                 trailingContent = { Switch(checked = chat.isLowPriority, onCheckedChange = onSetLowPriority) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clickable { onSetLowPriority(!chat.isLowPriority) },
-            )
+            ) { Text(stringResource(Res.string.chat_option_low_priority)) }
             AddToListOption(chat)
             MarkUnreadOption(chat, onDismiss)
             MuteOption(chat, whatsApp)
@@ -711,7 +709,6 @@ private fun MarkUnreadOption(chat: ChatSummary, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val unread = chat.isMarkedUnread || chat.unreadCount > 0u
     ListItem(
-        headlineContent = { Text(stringResource(if (unread) Res.string.chat_option_mark_read else Res.string.chat_option_mark_unread)) },
         leadingContent = { Icon(Icons.Default.Email, contentDescription = null) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable {
@@ -735,7 +732,7 @@ private fun MarkUnreadOption(chat: ChatSummary, onDismiss: () -> Unit) {
                 }
             }
         },
-    )
+    ) { Text(stringResource(if (unread) Res.string.chat_option_mark_read else Res.string.chat_option_mark_unread)) }
 }
 
 /** Mute switch: asks the core for the current state, then changes it on the server / phone. */
@@ -766,7 +763,6 @@ private fun MuteOption(chat: ChatSummary, whatsApp: Boolean) {
         }
     }
     ListItem(
-        headlineContent = { Text(stringResource(Res.string.chat_option_mute)) },
         supportingContent = {
             Text(stringResource(if (whatsApp) Res.string.chat_option_mute_whatsapp else Res.string.chat_option_mute_matrix))
         },
@@ -774,7 +770,7 @@ private fun MuteOption(chat: ChatSummary, whatsApp: Boolean) {
         trailingContent = { Switch(checked = current == true, enabled = current != null, onCheckedChange = { toggle() }) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable { toggle() },
-    )
+    ) { Text(stringResource(Res.string.chat_option_mute)) }
 }
 
 /**

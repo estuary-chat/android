@@ -21,7 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -210,7 +210,7 @@ fun SpaceGroupRow(group: SpaceGroup, onClick: () -> Unit, onLongClick: () -> Uni
             }
         }
         if (expanded != null) {
-            Icon(if (expanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight, contentDescription = null)
+            Icon(if (expanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
     }
 }
@@ -265,22 +265,20 @@ fun SpaceGroupSheet(group: SpaceGroup, onDismiss: () -> Unit, onOpenSpace: (() -
                 Text(space.name, style = chatNameStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (onOpenSpace != null) ListItem(
-                headlineContent = { Text(stringResource(Res.string.space_group_open)) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clickable {
                     onDismiss()
                     onOpenSpace()
                 },
-            )
+            ) { Text(stringResource(Res.string.space_group_open)) }
             ListItem(
-                headlineContent = { Text(stringResource(Res.string.space_group_separate)) },
                 supportingContent = { Text(stringResource(Res.string.space_group_separate_summary)) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clickable {
                     onDismiss()
                     app.prefs.update { it.withSpaceGrouped(space.space.accountId, space.space.id, grouped = false) }
                 },
-            )
+            ) { Text(stringResource(Res.string.space_group_separate)) }
         }
     }
 }
@@ -294,7 +292,6 @@ fun SpaceGroupingOption(space: SpaceSummary) {
     val grouped = prefs.groupsSpace(ref.accountId, ref.id)
     val set = { on: Boolean -> app.prefs.update { it.withSpaceGrouped(ref.accountId, ref.id, on) } }
     ListItem(
-        headlineContent = { Text(stringResource(Res.string.chat_option_group_under, space.name)) },
         supportingContent = { Text(stringResource(groupingSummary(ref))) },
         leadingContent = {
             InitialsAvatar(space.name, ref.id, size = 24.dp, shape = GroupShape, avatarUrl = space.avatarUrl, accountId = ref.accountId)
@@ -302,7 +299,7 @@ fun SpaceGroupingOption(space: SpaceSummary) {
         trailingContent = { Switch(checked = grouped, onCheckedChange = set) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable { set(!grouped) },
-    )
+    ) { Text(stringResource(Res.string.chat_option_group_under, space.name)) }
 }
 
 /** The same, as an item of a space screen's menu. */

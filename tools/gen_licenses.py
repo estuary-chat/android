@@ -97,6 +97,8 @@ DESKTOP = [
     ('kotlinx-io', 'Apache-2.0', 'https://github.com/Kotlin/kotlinx-io', ['apache']),
     ('Compottie (compottie-lite, Lottie stickers)', 'MIT', 'https://github.com/alexzhirkevich/compottie', [('mit', '2023 Alexander Zhirkevich')]),
     ('Keight (keight-core, for Compottie)', 'MIT', 'https://github.com/alexzhirkevich/keight', [('mit', '2025 Alexander Zhirkevich')]),
+    ('Nucleus (nucleus.tray, nucleus.notification-*, core-runtime, darkmode-detector, freedesktop-icons: the tray menu and system notifications)', 'MIT', 'https://github.com/NucleusFramework/Nucleus', [('mit', '2026 Elie Gambache')]),
+    ('stb_image and stb_image_resize2 (in Nucleus\'s Linux tray library)', 'MIT', 'https://github.com/nothings/stb', [('mit', '2017 Sean Barrett')]),
     ('MapLibre Compose (maps)', 'BSD-3-Clause', 'https://github.com/maplibre/maplibre-compose', [('bsd3', '2024, MapLibre Compose contributors')]),
     ('MapLibre Native FFI (MapLibre Native for the desktop), with the notices of what it bundles', 'BSD-2-Clause and others (texts below)', 'https://github.com/maplibre/maplibre-native-ffi', [('jar', 'org.maplibre.nativeffi')]),
     ('LWJGL 3 (for MapLibre Native FFI)', 'BSD-3-Clause', 'https://www.lwjgl.org', [('bsd3', '2012-present Lightweight Java Game Library')]),

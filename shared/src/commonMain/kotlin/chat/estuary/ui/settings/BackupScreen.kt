@@ -1,6 +1,7 @@
 package chat.estuary.ui.settings
 
 import androidx.compose.runtime.getValue
+import chat.estuary.ui.common.PasswordField
 import chat.estuary.backup.AppBackup
 import chat.estuary.app.LocalApp
 import chat.estuary.backup.BackupException
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,7 +26,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,8 +37,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import chat.estuary.core.CoreException
 import chat.estuary.core.userMessage
@@ -180,13 +177,10 @@ private fun PassphraseSheet(title: String, text: String, confirm: Boolean, onDis
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(text)
-                OutlinedTextField(
+                PasswordField(
                     value = first,
                     onValueChange = { first = it },
-                    label = { Text(stringResource(Res.string.backup_passphrase)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    label = stringResource(Res.string.backup_passphrase),
                     supportingText = if (confirm && !long) {
                         { Text(stringResource(Res.string.backup_passphrase_short, AppBackup.MIN_PASSPHRASE)) }
                     } else {
@@ -195,14 +189,11 @@ private fun PassphraseSheet(title: String, text: String, confirm: Boolean, onDis
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (confirm) {
-                    OutlinedTextField(
+                    PasswordField(
                         value = second,
                         onValueChange = { second = it },
-                        label = { Text(stringResource(Res.string.backup_passphrase_again)) },
-                        singleLine = true,
+                        label = stringResource(Res.string.backup_passphrase_again),
                         isError = second.isNotEmpty() && second != first,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

@@ -12,12 +12,18 @@ import androidx.compose.ui.res.loadSvgPainter
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Notification
-import androidx.compose.ui.window.Tray
+import dev.nucleusframework.tray.Tray
+import chat.estuary.ui.common.UiText
+import chat.estuary.platform.localDayTimeText
+import chat.estuary.resources.tray_mute
+import chat.estuary.resources.tray_mute_8_hours
+import chat.estuary.resources.tray_mute_hour
+import chat.estuary.resources.tray_mute_tomorrow
+import chat.estuary.resources.tray_muted_until
+import chat.estuary.resources.tray_unmute
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.isTraySupported
-import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
 import chat.estuary.app.LocalApp
 import chat.estuary.platform.ToastHost
@@ -52,6 +58,8 @@ fun main(args: Array<String>) {
     // Before anything opens the data.
     DesktopBackup.applyPendingRestore()
     DesktopApp.migrateStores()
+    // The system's notifications, and on Windows the app's identity: before any window opens.
+    SystemNotifications.prepare()
     val app = DesktopApp()
     application {
         val icon = remember { estuaryIcon() }
@@ -61,7 +69,6 @@ fun main(args: Array<String>) {
         val inTray = isTraySupported
         // Started with the computer: only in the tray until opened.
         var shown by remember { mutableStateOf(!inTray || StartAtLogin.BACKGROUND !in args) }
-        val trayState = rememberTrayState()
         val hintTitle = stringResource(Res.string.tray_hint_title)
         val hintText = stringResource(Res.string.tray_hint_text)
         val showWindow: () -> Unit = {
@@ -78,23 +85,52 @@ fun main(args: Array<String>) {
         val prefs by app.prefs.prefs.collectAsState()
         val passcodeSet by app.appLock.passcodeSet.collectAsState()
         val lockable = prefs.appLock && passcodeSet
-        if (inTray) {
-            LaunchedEffect(Unit) {
-                app.notifications.toasts.collect { trayState.sendNotification(Notification(it.title, it.text)) }
+        LaunchedEffect(Unit) {
+            // A click on a notification: the window, at its chat (or the latest chat notified).
+            app.notifications.onOpen = { target ->
+                showWindow()
+                (target ?: app.notifications.takeLatest())?.let(app::requestOpenChat)
             }
+            // One the system couldn't show: in the window.
+            app.notifications.fallback = { toast ->
+                app.platform.toast(UiText.Plain(if (toast.text.isEmpty()) toast.title else "${toast.title}: ${toast.text}"))
+            }
+        }
+        if (inTray) {
+            val mutedUntil by app.notifications.mutedUntil.collectAsState()
+            val labels = TrayLabels(
+                open = stringResource(Res.string.tray_open),
+                mute = stringResource(Res.string.tray_mute),
+                hour = stringResource(Res.string.tray_mute_hour),
+                eightHours = stringResource(Res.string.tray_mute_8_hours),
+                tomorrow = stringResource(Res.string.tray_mute_tomorrow),
+                mutedUntil = if (mutedUntil > 0) stringResource(Res.string.tray_muted_until, localDayTimeText(mutedUntil)) else "",
+                unmute = stringResource(Res.string.tray_unmute),
+                lock = stringResource(Res.string.tray_lock),
+                quit = stringResource(Res.string.tray_quit),
+            )
+            // The system's own tray menu (Nucleus): Windows', the Linux desktop's (StatusNotifierItem),
+            // the macOS menu bar's.
             Tray(
                 icon = icon,
-                state = trayState,
                 tooltip = name,
-                // A click on the icon or on a toast: the window, at the latest chat notified.
-                onAction = {
-                    showWindow()
-                    app.notifications.takeLatest()?.let(app::requestOpenChat)
-                },
-                menu = {
-                    Item(stringResource(Res.string.tray_open), onClick = showWindow)
-                    if (lockable) Item(stringResource(Res.string.tray_lock), onClick = app.appLock::lockNow)
-                    Item(stringResource(Res.string.tray_quit), onClick = quit)
+                // A click on the icon: the window, at the latest chat notified.
+                primaryAction = { app.notifications.onOpen(null) },
+                menuContent = {
+                    Item(labels.open, onClick = showWindow)
+                    if (mutedUntil > 0) {
+                        Item(labels.mutedUntil, isEnabled = false)
+                        Item(labels.unmute, onClick = app.notifications::unmute)
+                    } else {
+                        SubMenu(labels.mute) {
+                            Item(labels.hour) { app.notifications.mute(System.currentTimeMillis() + HOUR_MS) }
+                            Item(labels.eightHours) { app.notifications.mute(System.currentTimeMillis() + 8 * HOUR_MS) }
+                            Item(labels.tomorrow) { app.notifications.mute(tomorrowMorning()) }
+                        }
+                    }
+                    if (lockable) Item(labels.lock, onClick = app.appLock::lockNow)
+                    Divider()
+                    Item(labels.quit, onClick = quit)
                 },
             )
         }
@@ -113,7 +149,7 @@ fun main(args: Array<String>) {
                     val desktop = app.preferences("desktop")
                     if (!desktop.getBoolean(TRAY_HINT_SHOWN, false)) {
                         desktop.edit { putBoolean(TRAY_HINT_SHOWN, true) }
-                        trayState.sendNotification(Notification(hintTitle, hintText))
+                        app.notifications.hint(hintTitle, hintText)
                     }
                 }
             },
@@ -126,6 +162,7 @@ fun main(args: Array<String>) {
         ) {
             window.minimumSize = java.awt.Dimension(420, 560)
             app.platform.window = window
+            TaskbarBadgeEffect(app, window, shown)
             // MapLibre's maps draw into this window's GPU surface.
             ProvideMapPresentationHost(rememberAwtComposeMapPresentationHost(window)) {
             CompositionLocalProvider(LocalApp provides app) {
@@ -150,6 +187,26 @@ fun main(args: Array<String>) {
 
 private const val TRAY_HINT_SHOWN = "tray_hint_shown"
 
+private const val HOUR_MS = 3_600_000L
+
+/** The tray menu's texts (its builder isn't composable, so they're read before it). */
+private class TrayLabels(
+    val open: String,
+    val mute: String,
+    val hour: String,
+    val eightHours: String,
+    val tomorrow: String,
+    val mutedUntil: String,
+    val unmute: String,
+    val lock: String,
+    val quit: String,
+)
+
+/** 8 in the morning tomorrow, the computer's time. */
+private fun tomorrowMorning(): Long =
+    java.time.LocalDate.now().plusDays(1).atTime(8, 0)
+        .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
 /**
  * The packaged app carries the Rust core among its resources (see desktop/build.gradle.kts): JNA
  * looks there, unless told otherwise (runs from Gradle point it at the core :bindings built).
@@ -169,7 +226,7 @@ internal fun java.awt.Window.restore() {
     if (this is java.awt.Frame) extendedState = extendedState and java.awt.Frame.ICONIFIED.inv()
 }
 
-/** Estuary's mark (the website's icon), for the window, the taskbar and the tray. */
-private fun estuaryIcon(): Painter =
+/** Estuary's mark (the website's icon), for the window, the taskbar, the tray and notifications. */
+internal fun estuaryIcon(): Painter =
     checkNotNull(DesktopApp::class.java.getResourceAsStream("/estuary.svg")) { "estuary.svg missing" }
         .use { loadSvgPainter(it, Density(1f)) }

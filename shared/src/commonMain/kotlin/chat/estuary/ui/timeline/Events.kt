@@ -290,7 +290,6 @@ fun EventsScreen(onBack: () -> Unit, onOpen: (ChatEvent) -> Unit) {
             else -> LazyColumn(Modifier.fillMaxSize().padding(padding)) {
                 items(list, key = { "${it.chat.accountId}:${it.chat.id}:${it.eventId}" }) { item ->
                     ListItem(
-                        headlineContent = { Text(item.event.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = {
                             Column {
                                 eventTime(item.event)?.let { Text(it) }
@@ -318,7 +317,7 @@ fun EventsScreen(onBack: () -> Unit, onOpen: (ChatEvent) -> Unit) {
                             }
                         },
                         modifier = Modifier.clickable { onOpen(item) },
-                    )
+                    ) { Text(item.event.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     HorizontalDivider()
                 }
             }

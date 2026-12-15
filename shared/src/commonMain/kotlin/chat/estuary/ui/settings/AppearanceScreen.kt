@@ -37,7 +37,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
+import chat.estuary.ui.common.ValueSlider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -372,7 +372,7 @@ private fun Stepper(
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(valueLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Slider(
+        ValueSlider(
             value = current,
             onValueChange = { current = it },
             onValueChangeFinished = { onChange(current) },
@@ -459,7 +459,7 @@ private fun HueSlider(current: Color, onPick: (Color) -> Unit) {
     val preview = Color.hsv(value, 0.75f, 0.9f)
     Column(Modifier.widthIn(max = 600.dp)) {
         Label(stringResource(Res.string.appearance_any_color))
-        Slider(
+        ValueSlider(
             value = value,
             onValueChange = { value = it },
             onValueChangeFinished = { onPick(preview) },

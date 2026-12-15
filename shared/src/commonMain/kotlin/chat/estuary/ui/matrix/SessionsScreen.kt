@@ -1,6 +1,7 @@
 package chat.estuary.ui.matrix
 
 import androidx.compose.runtime.getValue
+import chat.estuary.ui.common.PasswordField
 import androidx.compose.runtime.setValue
 import chat.estuary.resources.*
 import chat.estuary.ui.common.SheetDialog
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
@@ -49,8 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -294,7 +292,6 @@ private fun SessionRow(session: MatrixSessionInfo, busy: Boolean, onRename: () -
     }
     ListItem(
         leadingContent = { Icon(icon, contentDescription = null, tint = tint) },
-        headlineContent = { Text(session.name ?: stringResource(Res.string.matrix_session_unnamed)) },
         supportingContent = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(status, color = tint, style = MaterialTheme.typography.bodySmall)
@@ -332,7 +329,7 @@ private fun SessionRow(session: MatrixSessionInfo, busy: Boolean, onRename: () -
             }
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    )
+    ) { Text(session.name ?: stringResource(Res.string.matrix_session_unnamed)) }
 }
 
 /** "Last seen 5 minutes ago · 203.0.113.7", from what the server says. */
@@ -401,13 +398,10 @@ private fun SignOutDialog(
                     Text(stringResource(Res.string.matrix_session_browser_text))
                 } else {
                     Text(stringResource(Res.string.matrix_session_password_text))
-                    OutlinedTextField(
+                    PasswordField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text(stringResource(Res.string.matrix_session_password)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        label = stringResource(Res.string.matrix_session_password),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

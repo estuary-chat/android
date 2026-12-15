@@ -176,7 +176,6 @@ fun StorageScreen(onBack: () -> Unit, onOpenChat: (accountId: String, chatId: St
                                     ) { Icon(painterResource(Res.drawable.ic_image), null) }
                                 }
                             },
-                            headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = {
                                 Text(
                                     if (entry.chatId == null) {
@@ -189,7 +188,7 @@ fun StorageScreen(onBack: () -> Unit, onOpenChat: (accountId: String, chatId: St
                             trailingContent = { Text(size(entry.bytes.toLong()), style = MaterialTheme.typography.labelLarge) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier.clickable { onOpenChat(entry.accountId, entry.chatId, title) },
-                        )
+                        ) { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }
@@ -219,7 +218,6 @@ fun StorageScreen(onBack: () -> Unit, onOpenChat: (accountId: String, chatId: St
 @Composable
 private fun StorageRow(title: String, summary: String, bytes: Long, onClear: (() -> Unit)? = null) {
     ListItem(
-        headlineContent = { Text(title) },
         supportingContent = { Text(summary) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -230,7 +228,7 @@ private fun StorageRow(title: String, summary: String, bytes: Long, onClear: (()
             }
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    )
+    ) { Text(title) }
 }
 
 /** What one chat's downloads are, to see and delete (some, or all). */

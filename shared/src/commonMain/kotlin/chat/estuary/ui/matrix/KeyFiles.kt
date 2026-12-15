@@ -1,6 +1,7 @@
 package chat.estuary.ui.matrix
 
 import chat.estuary.platform.rememberDocumentPicker
+import chat.estuary.ui.common.PasswordField
 import chat.estuary.platform.rememberDocumentCreator
 import chat.estuary.platform.Platform
 import chat.estuary.app.LocalApp
@@ -14,11 +15,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,8 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -233,29 +230,23 @@ private fun PassphraseDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(text)
-                OutlinedTextField(
+                PasswordField(
                     value = first,
                     onValueChange = { first = it },
-                    label = { Text(stringResource(Res.string.matrix_keys_passphrase)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    label = stringResource(Res.string.matrix_keys_passphrase),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (twice) {
-                    OutlinedTextField(
+                    PasswordField(
                         value = second,
                         onValueChange = { second = it },
-                        label = { Text(stringResource(Res.string.matrix_keys_passphrase_again)) },
-                        singleLine = true,
+                        label = stringResource(Res.string.matrix_keys_passphrase_again),
                         isError = mismatch,
                         supportingText = if (mismatch) {
                             { Text(stringResource(Res.string.matrix_keys_mismatch)) }
                         } else {
                             null
                         },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

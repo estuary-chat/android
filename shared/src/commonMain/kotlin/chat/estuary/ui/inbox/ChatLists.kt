@@ -108,17 +108,15 @@ fun ListOptionsSheet(list: ChatList, onDismiss: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
             ListItem(
-                headlineContent = { Text(stringResource(Res.string.lists_rename)) },
                 leadingContent = { Icon(Icons.Default.Edit, null) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clickable { renaming = true },
-            )
+            ) { Text(stringResource(Res.string.lists_rename)) }
             ListItem(
-                headlineContent = { Text(stringResource(Res.string.lists_delete), color = MaterialTheme.colorScheme.error) },
                 leadingContent = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clickable { deleting = true },
-            )
+            ) { Text(stringResource(Res.string.lists_delete), color = MaterialTheme.colorScheme.error) }
         }
     }
     if (renaming) {
@@ -169,11 +167,10 @@ fun AddToListOption(chat: ChatSummary) {
     if (chat.invite != null) return
     var open by remember { mutableStateOf(false) }
     ListItem(
-        headlineContent = { Text(stringResource(Res.string.lists_add_to)) },
         leadingContent = { Icon(painterResource(Res.drawable.ic_list), null) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable { open = true },
-    )
+    ) { Text(stringResource(Res.string.lists_add_to)) }
     if (open) AddToListSheet(chat.chat, onDismiss = { open = false })
 }
 
@@ -228,19 +225,17 @@ private fun AddToListSheet(chat: ChatRef, onDismiss: () -> Unit) {
                         }
                     }
                     ListItem(
-                        headlineContent = { Text(list.name) },
                         trailingContent = { Checkbox(checked = inIt, onCheckedChange = { toggle() }) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable { toggle() },
-                    )
+                    ) { Text(list.name) }
                 }
             }
             ListItem(
-                headlineContent = { Text(stringResource(Res.string.lists_new)) },
                 leadingContent = { Icon(Icons.Default.Add, null) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clickable(enabled = lists != null) { creating = true },
-            )
+            ) { Text(stringResource(Res.string.lists_new)) }
             Text(
                 stringResource(Res.string.lists_synced),
                 style = MaterialTheme.typography.bodySmall,

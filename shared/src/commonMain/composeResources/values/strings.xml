@@ -969,6 +969,20 @@
     <!-- Desktop: shown once, the first time the window is closed while Estuary keeps running in the tray -->
     <string name="tray_hint_title">Estuary is still running</string>
     <string name="tray_hint_text">New messages still arrive here. To quit, use this icon's menu.</string>
+    <!-- Desktop tray menu: pause message notifications for a while (a submenu of how long) -->
+    <string name="tray_mute">Mute notifications</string>
+    <string name="tray_mute_hour">For 1 hour</string>
+    <string name="tray_mute_8_hours">For 8 hours</string>
+    <string name="tray_mute_tomorrow">Until tomorrow morning</string>
+    <!-- Desktop tray menu, while muted: until when (a time, or a day and time), then the item that ends it -->
+    <string name="tray_muted_until">Muted until %1$s</string>
+    <string name="tray_unmute">Turn notifications back on</string>
+    <!-- Desktop, Preferences › Notifications: what the taskbar (or Dock) icon shows while there are unread chats -->
+    <string name="prefs_taskbar_badge">Unread count on the taskbar icon</string>
+    <string name="prefs_taskbar_badge_chats">Unread chats</string>
+    <string name="prefs_taskbar_badge_messages">Unread messages</string>
+    <string name="prefs_taskbar_badge_dot">A dot</string>
+    <string name="prefs_taskbar_badge_off">Off</string>
     <!-- Desktop settings, Background: start Estuary (in the tray) when the user signs in to the computer -->
     <!-- Desktop: Windows doesn't let apps know where the computer is (the place picker's "Where you are") -->
     <string name="location_off_desktop">Windows isn't letting apps know where this computer is</string>

@@ -58,7 +58,7 @@ Estuary has no update checks of its own.
 
 | Tool | Version | Notes |
 |---|---|---|
-| Android Studio / Android SDK | SDK Platform 37 | `local.properties` → `sdk.dir` (Studio writes it) |
+| Android Studio / Android SDK | SDK Platform 37.1 | `local.properties` → `sdk.dir` (Studio writes it) |
 | Android NDK | **27.1.12297006** | SDK Manager → SDK Tools → NDK (Side by side). Set in `gradle/libs.versions.toml` (`ndk`) |
 | JDK | 25 | Gradle daemon toolchain (`gradle/gradle-daemon-jvm.properties`) |
 | rustup | any recent | <https://rustup.rs>. The toolchain itself is pinned by `rust/rust-toolchain.toml` |

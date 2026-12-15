@@ -356,11 +356,10 @@ fun MessageActionsSheet(
 @Composable
 private fun Option(label: String, icon: @Composable () -> Unit, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(label) },
         leadingContent = icon,
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.combinedClickableCompat(onClick),
-    )
+    ) { Text(label) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

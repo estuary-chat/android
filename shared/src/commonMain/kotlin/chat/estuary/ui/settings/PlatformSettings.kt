@@ -22,6 +22,10 @@ interface PlatformSettings {
     @Composable
     fun PushRow(prefs: AppPrefs, store: AppPrefsStore) {}
 
+    /** Preferences › Notifications: the app icon's unread count (the desktop's taskbar). */
+    @Composable
+    fun BadgeRow(prefs: AppPrefs, store: AppPrefsStore) {}
+
     /** Preferences › Calls, while calls ring in the app: whether they may ring full screen. */
     @Composable
     fun FullScreenCallsRow() {}

@@ -49,6 +49,9 @@ dependencies {
         exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-test-jvm")
     }
     implementation(libs.compottie.lite)
+    // The tray's menu and the system's notifications (Nucleus; see the version catalog).
+    implementation(libs.nucleus.tray)
+    implementation(libs.nucleus.notification)
     // Maps: the library, and MapLibre Native for this computer (Vulkan).
     implementation(libs.maplibre.compose)
     runtimeOnly("org.maplibre.compose:maplibre-compose-runtime-vulkan-$hostOs-$hostArch:${libs.versions.maplibreCompose.get()}")
@@ -124,6 +127,9 @@ compose.desktop {
                 iconFile.set(layout.buildDirectory.file("icons/estuary.ico"))
                 // In the user's own folders: no administrator needed to install or update.
                 perUserInstall = true
+                // In the Start menu, Estuary › Estuary: also where Windows looks for the app's
+                // identity for its notifications (SystemNotifications.kt).
+                menu = true
                 menuGroup = "Estuary"
                 shortcut = true
                 // Never change: Windows matches updates to the installed app by it.

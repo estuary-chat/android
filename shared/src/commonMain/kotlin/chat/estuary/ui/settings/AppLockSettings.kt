@@ -66,13 +66,12 @@ fun PasscodeLockRows(lock: PasscodeLock, prefs: AppPrefs, store: AppPrefsStore) 
     var setting by rememberSaveable { mutableStateOf<SetPasscode?>(null) }
 
     ListItem(
-        headlineContent = { Text(stringResource(Res.string.prefs_passcode)) },
         supportingContent = {
             Text(stringResource(if (passcodeSet) Res.string.prefs_passcode_summary_on else Res.string.prefs_passcode_summary_off))
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable { setting = if (passcodeSet) SetPasscode.Change else SetPasscode.New },
-    )
+    ) { Text(stringResource(Res.string.prefs_passcode)) }
     SwitchRow(
         title = stringResource(Res.string.prefs_app_lock),
         summary = stringResource(Res.string.prefs_app_lock_summary_passcode),

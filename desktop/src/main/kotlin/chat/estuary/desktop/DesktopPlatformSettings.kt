@@ -13,6 +13,13 @@ import chat.estuary.resources.settings_background
 import chat.estuary.resources.settings_start_at_login
 import chat.estuary.resources.settings_start_at_login_summary
 import chat.estuary.resources.settings_start_at_login_windows
+import chat.estuary.prefs.TaskbarBadge
+import chat.estuary.resources.prefs_taskbar_badge
+import chat.estuary.resources.prefs_taskbar_badge_chats
+import chat.estuary.resources.prefs_taskbar_badge_dot
+import chat.estuary.resources.prefs_taskbar_badge_messages
+import chat.estuary.resources.prefs_taskbar_badge_off
+import chat.estuary.ui.settings.ChoiceRow
 import chat.estuary.ui.settings.PasscodeLockRows
 import chat.estuary.ui.settings.PlatformSettings
 import chat.estuary.ui.settings.SectionTitle
@@ -58,4 +65,28 @@ internal class DesktopPlatformSettings(private val app: DesktopApp) : PlatformSe
 
     @Composable
     override fun AppLockRows(prefs: AppPrefs, store: AppPrefsStore) = PasscodeLockRows(app.appLock, prefs, store)
+
+    /** The unread count on the taskbar (Dock) icon: TaskbarBadge.kt. */
+    @Composable
+    override fun BadgeRow(prefs: AppPrefs, store: AppPrefsStore) {
+        if (!java.awt.Taskbar.isTaskbarSupported()) return
+        val label: @Composable (TaskbarBadge) -> String = {
+            stringResource(
+                when (it) {
+                    TaskbarBadge.UnreadChats -> Res.string.prefs_taskbar_badge_chats
+                    TaskbarBadge.UnreadMessages -> Res.string.prefs_taskbar_badge_messages
+                    TaskbarBadge.Dot -> Res.string.prefs_taskbar_badge_dot
+                    TaskbarBadge.Off -> Res.string.prefs_taskbar_badge_off
+                },
+            )
+        }
+        ChoiceRow(
+            title = stringResource(Res.string.prefs_taskbar_badge),
+            summary = label(prefs.taskbarBadge),
+            options = TaskbarBadge.entries,
+            selected = prefs.taskbarBadge,
+            label = label,
+            onSelect = { choice -> store.update { it.copy(taskbarBadge = choice) } },
+        )
+    }
 }
