@@ -16,7 +16,7 @@ use crate::{
     runtime,
 };
 
-fn whatsapp(network: &Arc<dyn Network>) -> Result<&WhatsAppNetwork, CoreError> {
+pub(super) fn whatsapp(network: &Arc<dyn Network>) -> Result<&WhatsAppNetwork, CoreError> {
     network
         .as_any()
         .downcast_ref::<WhatsAppNetwork>()

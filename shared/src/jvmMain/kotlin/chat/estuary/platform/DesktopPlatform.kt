@@ -21,6 +21,9 @@ import chat.estuary.resources.media_no_app
 import chat.estuary.resources.media_open_file
 import chat.estuary.resources.media_save_failed
 import chat.estuary.resources.media_saved_to
+import chat.estuary.resources.media_saved_count_to
+import chat.estuary.resources.media_saved_some
+import org.jetbrains.compose.resources.getPluralString
 import chat.estuary.resources.media_show_in_folder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -155,16 +158,38 @@ class DesktopPlatform(private val scope: CoroutineScope, private val dataDir: Fi
 
     override fun openInBrowser(url: String) {
         // Off the UI thread: browse() can block while the browser starts.
-        scope.launch {
-            runCatching { Desktop.getDesktop().browse(URI(url)) }
-                .onFailure { toast(Res.string.link_no_browser, long = true) }
+        scope.launch(Dispatchers.IO) {
+            if (!systemOpen(url, file = false)) toast(Res.string.link_no_browser, long = true)
         }
     }
 
-    override fun openSignInPage(url: String): Boolean {
-        if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) return false
-        openInBrowser(url)
-        return true
+    // False shows the link to open by hand (the sign-in waits for the browser's return either way).
+    override suspend fun openSignInPage(url: String): Boolean = withContext(Dispatchers.IO) { systemOpen(url, file = false) }
+
+    /**
+     * Opens [target], a link or (with [file]) a file's path, with the system's handler: Java's
+     * Desktop where it can; on Linux, else xdg-open, then `gio open`. Java's Desktop needs GTK
+     * there, which some setups (Fedora's among them) don't give it, while xdg-open is every
+     * freedesktop desktop's own opener. False if nothing opened it. Blocks: call off the UI thread.
+     */
+    private fun systemOpen(target: String, file: Boolean): Boolean {
+        val action = if (file) Desktop.Action.OPEN else Desktop.Action.BROWSE
+        val viaJava = Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(action) && runCatching {
+            if (file) Desktop.getDesktop().open(File(target)) else Desktop.getDesktop().browse(URI(target))
+        }.isSuccess
+        if (viaJava || isWindows) return viaJava
+        return listOf(listOf("xdg-open", target), listOf("gio", "open", target)).any { command ->
+            runCatching {
+                val process = ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start()
+                // Both return once the handler has started, or at once with an error. Some
+                // handlers keep xdg-open waiting (a browser started by itself): still running is
+                // opened.
+                !process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS) || process.exitValue() == 0
+            }.getOrDefault(false) // not installed
+        }
     }
 
     private val signIn = LoopbackSignIn()
@@ -191,8 +216,7 @@ class DesktopPlatform(private val scope: CoroutineScope, private val dataDir: Fi
     // The system's handler for tel: links, if there's one (a softphone, Phone Link).
     override fun dial(number: String) {
         scope.launch(Dispatchers.IO) {
-            runCatching { Desktop.getDesktop().browse(URI("tel:" + number.filter { it.isDigit() || it == '+' })) }
-                .onFailure { toast(Res.string.event_no_app) }
+            if (!systemOpen("tel:" + number.filter { it.isDigit() || it == '+' }, file = false)) toast(Res.string.event_no_app)
         }
     }
 
@@ -201,7 +225,7 @@ class DesktopPlatform(private val scope: CoroutineScope, private val dataDir: Fi
         scope.launch(Dispatchers.IO) {
             val file = File(tempFile("contacts", "vcf"))
             file.writeText(vCard(name, phones))
-            runCatching { Desktop.getDesktop().open(file) }.onFailure { toast(Res.string.event_no_app) }
+            if (!systemOpen(file.path, file = true)) toast(Res.string.event_no_app)
         }
     }
 
@@ -210,13 +234,13 @@ class DesktopPlatform(private val scope: CoroutineScope, private val dataDir: Fi
         scope.launch(Dispatchers.IO) {
             val file = File(tempFile("events", "ics"))
             file.writeText(icsEvent(title, startMs, endMs ?: (startMs + 60 * 60 * 1000), place, details))
-            runCatching { Desktop.getDesktop().open(file) }.onFailure { toast(Res.string.event_no_app) }
+            if (!systemOpen(file.path, file = true)) toast(Res.string.event_no_app)
         }
     }
 
     override fun openFile(path: String, mimeType: String?) {
-        scope.launch {
-            runCatching { Desktop.getDesktop().open(File(path)) }.onFailure { toast(Res.string.media_no_app) }
+        scope.launch(Dispatchers.IO) {
+            if (!systemOpen(path, file = true)) toast(Res.string.media_no_app)
         }
     }
 
@@ -242,7 +266,7 @@ class DesktopPlatform(private val scope: CoroutineScope, private val dataDir: Fi
                     process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS) && process.exitValue() == 0
                 }
             }.getOrDefault(false)
-            if (!shown) runCatching { Desktop.getDesktop().open(file.parentFile) }
+            if (!shown) systemOpen(file.parentFile.path, file = true)
         }
     }
 
@@ -265,6 +289,28 @@ class DesktopPlatform(private val scope: CoroutineScope, private val dataDir: Fi
                 ToastQueue.Action(getString(Res.string.media_show_in_folder)) { reveal(saved) },
                 ToastQueue.Action(getString(Res.string.media_open_file)) { openFile(saved.path, mimeType) },
             ),
+        )
+    }
+
+    override suspend fun saveAllForUser(files: List<FileToSave>, total: Int) {
+        val saved = withContext(Dispatchers.IO) {
+            files.mapNotNull { file ->
+                runCatching { copyInto(downloads, File(file.path), file.filename, ::markDownloaded) }.getOrNull()
+            }
+        }
+        if (saved.isEmpty()) {
+            toast(Res.string.media_save_failed)
+            return
+        }
+        val text = if (saved.size < total) {
+            getString(Res.string.media_saved_some, saved.size, total)
+        } else {
+            getPluralString(Res.plurals.media_saved_count_to, saved.size, saved.size, downloads.name)
+        }
+        toasts.show(
+            text,
+            long = true,
+            actions = listOf(ToastQueue.Action(getString(Res.string.media_show_in_folder)) { reveal(saved.first()) }),
         )
     }
 

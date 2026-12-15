@@ -27,6 +27,14 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.border
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -224,6 +232,24 @@ fun SearchTab(
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    val app = LocalApp.current
+    val lockedKeys by app.chatLock.chats.collectAsState()
+    val chatsUnlocked by app.chatLock.unlocked.collectAsState()
+    val showChat = { chat: ChatRef -> chatsUnlocked || ChatLock.key(chat) !in lockedKeys }
+    // Locked chats stay out of search until they're unlocked.
+    val shownChats = chats.filter { showChat(it.chat) }
+    val shownHits = messages.hits.filter { showChat(it.chat.chat) }
+    // The desktop: ↑ and ↓ in the box move through the results (chats, then messages) while
+    // typing goes on, and Enter opens the highlighted one (the first to start with).
+    val desktop = app.platform.mouseAndKeyboard
+    var highlighted by remember(query) { mutableIntStateOf(0) }
+    val openers: List<() -> Unit> = shownChats.map { chat -> { onOpenChat(chat) } } +
+        shownHits.map { hit ->
+            {
+                app.pendingFocus.value = hit.chat.chat to hit.eventId
+                onOpenChat(hit.chat)
+            }
+        }
 
     Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
         TextField(
@@ -250,12 +276,24 @@ fun SearchTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
-                .focusRequester(focus),
+                .focusRequester(focus)
+                .onPreviewKeyEvent { event ->
+                    if (!desktop || query.isBlank() || openers.isEmpty()) return@onPreviewKeyEvent false
+                    val down = event.type == KeyEventType.KeyDown
+                    when (event.key) {
+                        Key.DirectionDown, Key.DirectionUp -> {
+                            val step = if (event.key == Key.DirectionDown) 1 else -1
+                            if (down) highlighted = (highlighted + step).coerceIn(0, openers.lastIndex)
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter -> {
+                            if (down) openers.getOrNull(highlighted)?.invoke()
+                            true
+                        }
+                        else -> false
+                    }
+                },
         )
-        val app = LocalApp.current
-        val lockedKeys by app.chatLock.chats.collectAsState()
-        val chatsUnlocked by app.chatLock.unlocked.collectAsState()
-        val showChat = { chat: ChatRef -> chatsUnlocked || ChatLock.key(chat) !in lockedKeys }
         val appPrefs by app.prefs.prefs.collectAsState()
         val chatSpaces = rememberChatSpaces(enabled = appPrefs.showChatSpace)
         when {
@@ -271,9 +309,9 @@ fun SearchTab(
                     body = stringResource(Res.string.search_messages_scope),
                 )
             else -> SearchResults(
-                // Locked chats stay out of search until they're unlocked.
-                chats = chats.filter { showChat(it.chat) },
-                messages = messages.copy(hits = messages.hits.filter { showChat(it.chat.chat) }),
+                chats = shownChats,
+                messages = messages.copy(hits = shownHits),
+                highlighted = if (desktop) highlighted else -1,
                 selectedChat = selectedChat,
                 spaceOf = { chatSpaces.spaceOf(it) },
                 onOpenChat = onOpenChat,
@@ -295,6 +333,8 @@ private fun SearchResults(
     onOpenChatInfo: ((ChatRef) -> Unit)?,
     onLoadMore: () -> Unit,
     bottomClearance: Dp,
+    /** The result the keyboard is on (chats, then messages); -1: none. */
+    highlighted: Int = -1,
 ) {
     var optionsFor by remember { mutableStateOf<ChatSummary?>(null) }
     val pinApp = LocalApp.current
@@ -324,6 +364,19 @@ private fun SearchResults(
         val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
         if (newSearch || atTop) listState.requestScrollToItem(0)
     }
+    // The highlighted result stays in view (its place in the list counts the section headers).
+    LaunchedEffect(highlighted) {
+        if (highlighted < 0) return@LaunchedEffect
+        val chatRows = if (chats.isEmpty()) 0 else 1 + chats.size
+        val index = if (highlighted < chats.size) 1 + highlighted else chatRows + 1 + (highlighted - chats.size)
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val first = visible.firstOrNull()?.index ?: 0
+        val last = visible.lastOrNull()?.index ?: 0
+        if (index <= first || index >= last) listState.animateScrollToItem((index - 1).coerceAtLeast(0))
+    }
+    val outline = MaterialTheme.colorScheme.primary
+    val rowShape = MaterialTheme.shapes.large
+    fun Modifier.highlightedIf(on: Boolean) = if (on) border(2.dp, outline, rowShape) else this
     LoadMoreEffect(
         listState,
         enabled = messages.nextBeforeMs != null && !messages.loading,
@@ -338,7 +391,7 @@ private fun SearchResults(
     ) {
         if (chats.isNotEmpty()) {
             item(key = "header:chats") { SectionHeader(stringResource(Res.string.inbox_title)) }
-            items(chats, key = { "chat:${it.chat.accountId}:${it.chat.id}" }) { chat ->
+            itemsIndexed(chats, key = { _, it -> "chat:${it.chat.accountId}:${it.chat.id}" }) { index, chat ->
                 // The same swipe actions as in the Chats list.
                 val app = LocalApp.current
                 val prefs by app.prefs.prefs.collectAsStateWithLifecycle()
@@ -355,24 +408,28 @@ private fun SearchResults(
                         )
                     },
                 ) {
-                    ChatRow(
-                        chat,
-                        selected = chat.chat == selectedChat,
-                        onClick = { onOpenChat(chat) },
-                        onLongClick = { optionsFor = chat },
-                        space = spaceOf(chat),
-                        onAvatarClick = onOpenChatInfo?.let { open -> { open(chat.chat) } },
-                    )
+                    Box(Modifier.padding(horizontal = 4.dp).highlightedIf(index == highlighted)) {
+                        ChatRow(
+                            chat,
+                            selected = chat.chat == selectedChat,
+                            onClick = { onOpenChat(chat) },
+                            onLongClick = { optionsFor = chat },
+                            space = spaceOf(chat),
+                            onAvatarClick = onOpenChatInfo?.let { open -> { open(chat.chat) } },
+                        )
+                    }
                 }
             }
         }
         item(key = "header:messages") { SectionHeader(stringResource(Res.string.search_messages)) }
-        items(messages.hits, key = { "message:${it.chat.chat.accountId}:${it.chat.chat.id}:${it.eventId}" }) { hit ->
+        itemsIndexed(messages.hits, key = { _, it -> "message:${it.chat.chat.accountId}:${it.chat.chat.id}:${it.eventId}" }) { index, hit ->
             val app = LocalApp.current
-            MessageHitRow(hit, onClick = {
-                app.pendingFocus.value = hit.chat.chat to hit.eventId
-                onOpenChat(hit.chat)
-            })
+            Box(Modifier.padding(horizontal = 4.dp).highlightedIf(chats.size + index == highlighted)) {
+                MessageHitRow(hit, onClick = {
+                    app.pendingFocus.value = hit.chat.chat to hit.eventId
+                    onOpenChat(hit.chat)
+                })
+            }
         }
         item { // Unkeyed: a keyed footer would hold the scroll position as items load above it.
             val error = messages.error

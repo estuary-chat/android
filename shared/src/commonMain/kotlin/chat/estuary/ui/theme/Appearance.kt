@@ -6,6 +6,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
+import chat.estuary.platform.hasSystemColors
+import chat.estuary.platform.systemColorsFromAccent
 import chat.estuary.prefs.KeyValueStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,7 +19,7 @@ enum class ColorSource {
     /** Estuary orange. */
     Estuary,
 
-    /** Material You: colors taken from the wallpaper by the system. */
+    /** The system's colors: Material You's from the wallpaper (Android), the accent color (the desktop). */
     Wallpaper,
 
     /** A color the user picked. */
@@ -50,7 +52,8 @@ enum class BubbleColor { Accent, Subtle }
 
 /** Everything the user can change about how Estuary looks. Per device. */
 data class Appearance(
-    val source: ColorSource = ColorSource.Estuary,
+    // The desktop follows its accent colour unless the user chooses otherwise; Android starts orange.
+    val source: ColorSource = if (systemColorsFromAccent && hasSystemColors) ColorSource.Wallpaper else ColorSource.Estuary,
     val customColor: Color = SeedPresets[4],
     val themeMode: ThemeMode = ThemeMode.System,
     /** Black backgrounds in dark mode (saves power on OLED screens). */

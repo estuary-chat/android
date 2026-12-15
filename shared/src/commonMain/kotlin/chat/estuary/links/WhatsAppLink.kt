@@ -21,12 +21,15 @@ sealed interface WhatsAppLink {
 
     /** One of WhatsApp's sticker packs (`wa.me/stickerpack/<id>`), to add to the user's stickers. */
     data class StickerPack(val link: String) : WhatsAppLink
+
+    /** A WhatsApp channel (`https://whatsapp.com/channel/<code>`), to look at and follow. */
+    data class Channel(val link: String) : WhatsAppLink
 }
 
 /**
  * Reads the WhatsApp links Estuary can open itself. `null` for anything else, including
- * WhatsApp links it can't open (channels, call links, the website): those open like other web
- * links ([isWhatsAppHost] tells them apart).
+ * WhatsApp links it can't open (call links, the website): those open like other web links
+ * ([isWhatsAppHost] tells them apart).
  *
  * - `https://wa.me/<number>[?text=…]`, also `wa.me/send?phone=…`, a business's catalog
  *   (`wa.me/c/<number>`) or product (`wa.me/p/<id>/<number>`), which open the chat;
@@ -36,6 +39,7 @@ sealed interface WhatsAppLink {
  * - `https://api.whatsapp.com/send?phone=…&text=…` (and `/send/`), `web.whatsapp.com/send?…`,
  *   `api.whatsapp.com/message/<code>`;
  * - `https://chat.whatsapp.com/<code>` (and `/invite/<code>`) group invites;
+ * - `https://whatsapp.com/channel/<code>` channels;
  * - `whatsapp://send?phone=…&text=…`, `whatsapp://chat?code=…`.
  */
 fun parseWhatsAppLink(url: String): WhatsAppLink? {
@@ -83,6 +87,10 @@ fun parseWhatsAppLink(url: String): WhatsAppLink? {
             parts.size == 2 && parts[0].equals("invite", ignoreCase = true) -> inviteOf(parts[1])
             else -> null
         }
+        "whatsapp.com" -> parts.takeIf { it.size == 2 && it[0].equals("channel", ignoreCase = true) }
+            ?.get(1)
+            ?.takeIf { code -> code.length in 10..64 && code.all { it.isLetterOrDigit() && it.code < 128 } }
+            ?.let { WhatsAppLink.Channel("https://whatsapp.com/channel/$it") }
         else -> null
     }
 }

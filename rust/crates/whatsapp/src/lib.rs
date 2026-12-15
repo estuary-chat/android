@@ -16,6 +16,7 @@
 
 mod call_log;
 pub mod calls;
+mod channels;
 mod community;
 mod convert;
 mod disappearing;
@@ -48,8 +49,10 @@ pub(crate) struct PollExtras {
 }
 mod rich;
 mod settings;
+mod status;
 mod sticker_import;
 mod timeline;
+mod updates;
 mod view_once;
 
 use std::{
@@ -103,6 +106,13 @@ use estuary_base::{
     search::{MessageMatch, MessageQuery},
     util::watch_stream,
 };
+
+/// Whether WhatsApp's Status and Channels are wanted (Preferences â€º WhatsApp Status / Channels;
+/// the same for every account). Returns which were just turned on: `(status, channels)`. Then
+/// call [`WhatsAppNetwork::updates_changed`] on every account.
+pub fn set_updates(status: bool, channels: bool) -> (bool, bool) {
+    updates::set(status, channels)
+}
 
 /// Receives the QR codes and the outcome of linking an account. estuary-core passes Kotlin's
 /// `WhatsAppLinkListener` through it.
@@ -273,6 +283,10 @@ pub struct WhatsAppNetwork {
     locked_chats: watch::Sender<Vec<String>>,
     /// Who is typing where.
     typing: tokio::sync::broadcast::Sender<Typing>,
+    /// Avatars (`avatar_url`s) whose picture changed (see `Network::avatar_changes`).
+    avatar_changes: tokio::sync::broadcast::Sender<String>,
+    /// Status updates came, went or were seen (see `status`).
+    status_changes: tokio::sync::broadcast::Sender<()>,
     /// Voice calls: offers ringing, and the call going on.
     calls: calls::Calls,
     /// Open chat screens: we show as online while there is one, like WhatsApp Web.
@@ -363,6 +377,8 @@ impl WhatsAppNetwork {
             removed: tokio::sync::broadcast::channel(32).0,
             locked_chats: watch::channel(Vec::new()).0,
             typing: tokio::sync::broadcast::channel(32).0,
+            avatar_changes: tokio::sync::broadcast::channel(64).0,
+            status_changes: tokio::sync::broadcast::channel(16).0,
             calls: calls::Calls::new(),
             open_chats: std::sync::atomic::AtomicUsize::new(0),
             sending: outgoing::Sending::default(),
@@ -759,6 +775,10 @@ impl WhatsAppNetwork {
                     this.repair_names_once().await;
                     this.repair_media_flags_once().await;
                     this.refresh_default_timer().await;
+                    // Channels followed or unfollowed elsewhere (with WhatsApp Channels on).
+                    if let Err(e) = this.sync_channels().await {
+                        warn!("cannot sync WhatsApp channels: {e}");
+                    }
                 });
             }
             Event::Disconnected(_) => self.set_connection(ConnectionState::Connecting),
@@ -840,6 +860,17 @@ impl WhatsAppNetwork {
                         });
                         continue;
                     }
+                    // Status updates and channel posts aren't chat messages (see `status`,
+                    // `channels`).
+                    let chat = &message.info.source.chat;
+                    if chat.is_status_broadcast() {
+                        self.on_status(&message.info, &message.message).await;
+                        continue;
+                    }
+                    if channels::is_channel(&chat.to_non_ad().to_string()) {
+                        self.on_channel_post(&message.info, &message.message).await;
+                        continue;
+                    }
                     let content = incoming(&message.message);
                     let media = match &content {
                         Incoming::New(body) => media_reference(&message.message, body),
@@ -904,9 +935,33 @@ impl WhatsAppNetwork {
                     }
                 }
             }
+            Event::Receipt(receipt) if receipt.source.chat.is_status_broadcast() => {
+                if let Err(e) = self.on_status_receipt(receipt).await {
+                    warn!("cannot apply a WhatsApp status receipt: {e}");
+                }
+            }
             Event::Receipt(receipt) => {
                 if let Err(e) = self.on_receipt(receipt).await {
                     warn!("cannot apply a WhatsApp receipt: {e}");
+                }
+            }
+            // Reaction and vote counts of an open channel's posts.
+            Event::NewsletterLiveUpdate(update) => self.on_channel_counts(update).await,
+            // A person or group set, changed or removed their picture: it's shown again under
+            // every avatar URL it has (the id, and a person's phone-number form).
+            Event::PictureUpdate(update) => {
+                let id = update.jid.to_non_ad().to_string();
+                let mut avatars = vec![id.clone()];
+                if !update.jid.is_group()
+                    && let Ok(Some(digits)) = self.store.phone_of(&id).await
+                {
+                    let phone = format!("{digits}@s.whatsapp.net");
+                    if phone != id {
+                        avatars.push(phone);
+                    }
+                }
+                for avatar in avatars {
+                    let _ = self.avatar_changes.send(avatar);
                 }
             }
             Event::ContactUpdate(update) => {
@@ -1440,16 +1495,23 @@ impl WhatsAppNetwork {
                 }
             }
             Incoming::PollOption { poll, option } => {
-                let adder = if source.is_from_me {
-                    self.own_id().await?
-                } else if is_group {
-                    self.identity(&source.sender, source.sender_alt.as_ref())
-                        .await?
-                } else {
-                    chat.clone()
-                };
-                self.store.add_poll_option(&chat, &poll, option, &adder).await?;
+                self.store_added_answer(info, &chat, is_group, &poll, option)
+                    .await?;
             }
+            Incoming::SealedPollOption {
+                poll,
+                enc_payload,
+                enc_iv,
+            } => match self
+                .open_added_answer(info, &chat, &poll, &enc_payload, &enc_iv)
+                .await
+            {
+                Ok(option) => {
+                    self.store_added_answer(info, &chat, is_group, &poll, option)
+                        .await?;
+                }
+                Err(e) => warn!("cannot read an answer added to a WhatsApp poll: {e}"),
+            },
             Incoming::React { target, emoji } => {
                 let sender = if source.is_from_me {
                     self.own_id().await?
@@ -2407,6 +2469,9 @@ impl WhatsAppNetwork {
         poll: &str,
         options: Vec<String>,
     ) -> Result<(), CoreError> {
+        if channels::is_channel(chat) {
+            return self.vote_in_channel(chat, poll, options).await;
+        }
         let (secret, _, creator) = self.poll_parts(chat, poll).await?;
         let to: Jid = chat
             .parse()
@@ -2453,8 +2518,86 @@ impl WhatsAppNetwork {
         })
     }
 
-    /// Adds `answer` to poll `poll` (one whose creator lets everyone add answers), for everyone
-    /// in the chat and here.
+    /// Keeps answer `option`, which `info`'s sender added to poll `poll`.
+    async fn store_added_answer(
+        &self,
+        info: &MessageInfo,
+        chat: &str,
+        is_group: bool,
+        poll: &str,
+        option: String,
+    ) -> Result<(), CoreError> {
+        let source = &info.source;
+        let adder = if source.is_from_me {
+            self.own_id().await?
+        } else if is_group {
+            self.identity(&source.sender, source.sender_alt.as_ref())
+                .await?
+        } else {
+            chat.to_owned()
+        };
+        self.store.add_poll_option(chat, poll, option, &adder).await
+    }
+
+    /// The answer `info`'s sender added to poll `poll`, which whatsapp-rust couldn't open
+    /// ([`poll_answers::open_added_answer`]): opened with the secret kept with the poll.
+    async fn open_added_answer(
+        &self,
+        info: &MessageInfo,
+        chat: &str,
+        poll: &str,
+        enc_payload: &[u8],
+        enc_iv: &[u8],
+    ) -> Result<String, CoreError> {
+        let (secret, _, creator) = self.poll_parts(chat, poll).await?;
+        let client = self.client()?;
+        let own: Vec<Jid> = client
+            .pn()
+            .into_iter()
+            .chain(client.lid())
+            .map(|jid| jid.to_non_ad())
+            .collect();
+        let from_me = self
+            .store
+            .quoted(chat, poll)
+            .await?
+            .is_some_and(|quoted| quoted.from_me);
+        let mut creators = vec![creator.to_non_ad()];
+        creators.extend(self.other_form(&creator).await);
+        if from_me {
+            creators.extend(own.iter().cloned());
+        }
+        let source = &info.source;
+        let mut adders = Vec::new();
+        if source.is_from_me {
+            adders.extend(own.iter().cloned());
+        }
+        adders.push(source.sender.to_non_ad());
+        adders.extend(source.sender_alt.as_ref().map(Jid::to_non_ad));
+        adders.extend(self.other_form(&source.sender).await);
+        for list in [&mut creators, &mut adders] {
+            let mut seen = HashSet::new();
+            list.retain(|jid| seen.insert(jid.to_string()));
+        }
+        poll_answers::open_added_answer(enc_payload, enc_iv, &secret, poll, &creators, &adders)
+    }
+
+    /// `jid`'s other form (the LID of a phone number, or the other way round), if known.
+    async fn other_form(&self, jid: &Jid) -> Option<Jid> {
+        let jid = jid.to_non_ad();
+        if !(jid.is_pn() || jid.is_lid()) {
+            return None;
+        }
+        let entry = self.client_opt()?.get_lid_pn_entry(&jid).await.ok()??;
+        Some(if jid.is_lid() {
+            Jid::pn(&*entry.phone_number)
+        } else {
+            Jid::lid(&*entry.lid)
+        })
+    }
+
+    /// Adds `answer` to poll `poll` (one whose creator lets everyone add answers, or the user's
+    /// own), for everyone in the chat and here.
     pub(crate) async fn add_poll_answer(&self, chat: &str, poll: &str, answer: String) -> Result<(), CoreError> {
         let answer = answer.trim().to_owned();
         if answer.is_empty() {
@@ -2841,16 +2984,21 @@ impl WhatsAppNetwork {
         };
         let (context, stored_reply) = match upload.reply_to.as_deref() {
             Some(target) => {
+                // A private reply quotes a message of the group it's in (as for text).
+                let from_chat = upload.reply_from_chat.as_deref().filter(|from| *from != chat);
                 let quoted = self
                     .store
-                    .quoted(chat, target)
+                    .quoted(from_chat.unwrap_or(chat), target)
                     .await?
                     .ok_or_else(|| CoreError::not_found("the message to reply to"))?;
-                let context = whatsapp_rust::wacore::proto_helpers::build_quote_context(
+                let mut context = whatsapp_rust::wacore::proto_helpers::build_quote_context(
                     target,
                     quoted.wire_sender.clone(),
                     &wa::Message::text(quote_text(&quoted.body)),
                 );
+                if let Some(from) = from_chat {
+                    context.remote_jid = Some(from.to_owned());
+                }
                 (
                     MessageField::some(context),
                     Some(StoredReply {
@@ -2858,7 +3006,7 @@ impl WhatsAppNetwork {
                         sender: Some(quoted.sender),
                         from_me: quoted.from_me,
                         body: Some(quoted.body),
-                        chat: None,
+                        chat: from_chat.map(str::to_owned),
                     }),
                 )
             }
@@ -3291,6 +3439,9 @@ impl WhatsAppNetwork {
         target: &str,
         key: &str,
     ) -> Result<(), CoreError> {
+        if channels::is_channel(chat) {
+            return self.react_in_channel(chat, target, key).await;
+        }
         let client = self.client()?;
         let own = self.own_id().await?;
         let current = self.store.reaction_of(chat, target, &own).await?;
@@ -3500,8 +3651,32 @@ impl WhatsAppNetwork {
     }
 
     /// Marks the chat read here and sends read receipts for what arrived since.
+    /// Status or Channels were turned on or off ([`set_updates`]): the chat list shows channels
+    /// or not, and channels just turned on (`channels_on`) are fetched.
+    pub fn updates_changed(&self, channels_on: bool) {
+        // Any change makes the chat list read the store again.
+        self.store.touch("");
+        self.statuses_changed();
+        if channels_on && let Some(this) = self.me.upgrade() {
+            runtime::handle().spawn(async move {
+                if let Err(e) = this.sync_channels().await {
+                    warn!("cannot fetch the WhatsApp channels followed: {e}");
+                }
+            });
+        }
+    }
+
+    /// Fires whenever status updates come, go or are seen (see [`Self::statuses`]).
+    pub fn status_changes(&self) -> BoxStream<'static, ()> {
+        estuary_base::util::broadcast_stream(self.status_changes.subscribe())
+    }
+
     pub(crate) async fn mark_read(&self, chat: &str) -> Result<(), CoreError> {
         let pending = self.store.mark_read(chat).await?;
+        // Channels: read here only (whatsapp-rust has no receipt for posts seen).
+        if channels::is_channel(chat) {
+            return Ok(());
+        }
         let Some(client) = self.client_opt() else {
             return Ok(());
         };
@@ -3586,6 +3761,10 @@ impl Network for WhatsAppNetwork {
         Ok(found)
     }
 
+    fn avatar_changes(&self) -> BoxStream<'static, String> {
+        estuary_base::util::broadcast_stream(self.avatar_changes.subscribe())
+    }
+
     /// Who's typing in each chat WhatsApp tells this device about (a chat's typing states, one
     /// per person, gathered here).
     fn chat_typing(&self) -> BoxStream<'static, (String, Vec<String>)> {
@@ -3665,11 +3844,15 @@ impl Network for WhatsAppNetwork {
         use whatsapp_rust::{prelude::MessageExt as _, protobuf::Message as _};
         let (thumbnail, chat, id) = convert::parse_media_source(source)
             .ok_or_else(|| CoreError::invalid_argument("bad media source"))?;
-        let blob = self
-            .store
-            .media_blob(chat, id)
-            .await?
-            .ok_or_else(|| CoreError::not_found("that file"))?;
+        let blob = if chat == status::STATUS_CHAT {
+            // A status update's: by its author and id.
+            let (author, id) = status::parse_media_id(id)
+                .ok_or_else(|| CoreError::invalid_argument("bad media source"))?;
+            self.store.status_media(author, id).await?
+        } else {
+            self.store.media_blob(chat, id).await?
+        }
+        .ok_or_else(|| CoreError::not_found("that file"))?;
         let message = wa::Message::decode_from_slice(&blob)
             .map_err(|e| CoreError::storage(format!("cannot read the stored message: {e}")))?;
         let base = message.get_base_message();
@@ -3745,10 +3928,16 @@ impl Network for WhatsAppNetwork {
     }
 
     async fn load_avatar(&self, avatar: &str) -> Result<Option<Vec<u8>>, CoreError> {
+        if channels::is_channel(avatar) {
+            return self.channel_picture(avatar, true).await;
+        }
         self.profile_picture(avatar, true).await
     }
 
     async fn load_full_avatar(&self, avatar: &str) -> Result<Option<Vec<u8>>, CoreError> {
+        if channels::is_channel(avatar) {
+            return self.channel_picture(avatar, false).await;
+        }
         self.profile_picture(avatar, false).await
     }
 
@@ -3894,6 +4083,9 @@ impl Network for WhatsAppNetwork {
     }
 
     async fn set_muted(&self, chat_id: &str, muted: bool) -> Result<(), CoreError> {
+        if channels::is_channel(chat_id) {
+            return self.mute_channel(chat_id, muted).await;
+        }
         let jid = self.wire_chat(chat_id).await?;
         let client = self.client()?;
         let actions = client.chat_actions();
@@ -4365,6 +4557,7 @@ fn bare_summary(account_id: &Arc<str>, jid: &str, name: &str) -> ChatSummary {
         is_muted: false,
         preview: None,
         invite: None,
+        is_channel: false,
     }
 }
 
@@ -4461,7 +4654,8 @@ fn chat_summary_named(
         .clone()
         .unwrap_or_else(|| person_label(row.phone.as_deref(), &row.jid));
     let preview = row.latest.as_ref().map(|message| ChatPreview {
-        sender_name: (!message.from_me).then(|| {
+        // A channel's posts are all the channel's.
+        sender_name: (!message.from_me && !row.is_channel).then(|| {
             message
                 .sender_name
                 .clone()
@@ -4484,7 +4678,7 @@ fn chat_summary_named(
         },
         name,
         avatar_url: Some(row.phone.clone().unwrap_or_else(|| id.clone())),
-        is_direct: !row.is_group,
+        is_direct: !row.is_group && !row.is_channel,
         last_activity_ms: row.last_activity_ms.and_then(|ms| u64::try_from(ms).ok()),
         unread_count: row.unread_count,
         mention_count: row.mentions,
@@ -4496,6 +4690,7 @@ fn chat_summary_named(
             .is_some_and(|until| until < 0 || until > chrono::Utc::now().timestamp_millis()),
         preview,
         invite: None,
+        is_channel: row.is_channel,
     }
 }
 

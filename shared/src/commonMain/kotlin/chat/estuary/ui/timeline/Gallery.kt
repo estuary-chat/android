@@ -4,6 +4,7 @@ import chat.estuary.app.LocalApp
 import chat.estuary.resources.Res
 import chat.estuary.resources.gallery_select_album
 import chat.estuary.resources.gallery_deselect_album
+import chat.estuary.resources.media_save_all
 import chat.estuary.ui.common.onSecondaryClick
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -187,6 +188,8 @@ fun GalleryRow(
     albumSelected: Boolean,
     onToggleSelect: () -> Unit,
     onToggleReaction: (TimelineEvent, String) -> Unit,
+    /** Saves all of the album's photos and videos to the device. */
+    onSaveAll: () -> Unit,
 ) {
     val first = row.events.first()
     val own = first.isOwn
@@ -239,6 +242,10 @@ fun GalleryRow(
                         DropdownMenuItem(
                             text = { Text(stringResource(if (albumSelected) Res.string.gallery_deselect_album else Res.string.gallery_select_album)) },
                             onClick = { showOptions = false; onToggleSelect() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.media_save_all)) },
+                            onClick = { showOptions = false; onSaveAll() },
                         )
                     }
                     shown.chunked(2).forEachIndexed { r, pair ->

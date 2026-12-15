@@ -72,11 +72,20 @@ class WhatsAppLinkTest {
     }
 
     @Test
+    fun readsChannelLinks() {
+        assertEquals(
+            WhatsAppLink.Channel("https://whatsapp.com/channel/0029VaABCDEF"),
+            parseWhatsAppLink("https://www.whatsapp.com/channel/0029VaABCDEF?utm_source=x"),
+        )
+        assertNull(parseWhatsAppLink("https://whatsapp.com/channel/"))
+        assertNull(parseWhatsAppLink("https://whatsapp.com/channel/short"))
+    }
+
+    @Test
     fun leavesOtherLinks() {
         assertNull(parseWhatsAppLink("https://wa.me/"))
         assertNull(parseWhatsAppLink("https://wa.me/0123456789"))
         assertNull(parseWhatsAppLink("https://wa.me/someusername"))
-        assertNull(parseWhatsAppLink("https://whatsapp.com/channel/0029VaABCDEF"))
         assertNull(parseWhatsAppLink("https://call.whatsapp.com/voice/abcdef"))
         assertNull(parseWhatsAppLink("https://web.whatsapp.com/"))
         assertNull(parseWhatsAppLink("https://www.whatsapp.com/download"))

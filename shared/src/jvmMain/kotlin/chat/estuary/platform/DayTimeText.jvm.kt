@@ -5,6 +5,10 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
+// ofLocalizedPattern takes its letters in one fixed order (y, M, E, d, j, m: month before weekday)
+// and throws on any other ("Requested template is invalid"); the locale still decides the order
+// they are shown in.
+
 actual fun localDayTimeText(epochMs: Long): String {
     val at = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault())
     val template = if (at.year == ZonedDateTime.now().year) "MMMdjm" else "yMMMdjm"
@@ -12,10 +16,10 @@ actual fun localDayTimeText(epochMs: Long): String {
 }
 
 actual fun localWeekdayDateTimeText(epochMs: Long): String =
-    Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedPattern("EEEMMMdjm"))
+    Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedPattern("MMMEEEdjm"))
 
 actual fun localWeekdayDateText(epochMs: Long): String =
-    Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedPattern("EEEMMMd"))
+    Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedPattern("MMMEEEd"))
 
 actual fun localDateTimeRangeText(startMs: Long, endMs: Long): String {
     val start = localWeekdayDateTimeText(startMs)

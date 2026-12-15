@@ -15,6 +15,11 @@ import chat.estuary.core.userMessage
 import chat.estuary.platform.localDecimalText
 import chat.estuary.ui.common.LruCache
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.mutableStateMapOf
+import chat.estuary.core.avatarChangesFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -158,17 +163,76 @@ fun rememberMedia(accountId: String, source: String?, auto: Boolean = true): Med
     return handle
 }
 
-/** Avatars: loaded once per process (the core keeps them on disk for a day). */
+/**
+ * Avatars: asked of the core again after [AVATAR_RECHECK_MS] (it fetches them again after three
+ * days, only those shown),
+ * when the network says a picture changed (WhatsApp's are the person's or group's id, the same
+ * whatever the picture), and when the picture is opened full size.
+ */
 private object Avatars {
-    /** Path, or "" for "has none". Main thread. */
-    val known = LruCache<String, String>(1024)
+    /** Path ("" for "has none") and when it was asked for. Main thread. */
+    val known = LruCache<String, KnownAvatar>(1024)
 
     /** Loads running, by key. */
     val inFlight = MutableStateFlow<Map<String, Deferred<String?>>>(emptyMap())
 
     /** Bumped when a picture changed, so avatars on screen look again. */
     var generation by mutableIntStateOf(0)
+
+    /** Bumped to make an avatar ask the core again, by key. */
+    val reloads = mutableStateMapOf<String, Int>()
+
+    /**
+     * Bumped once an avatar shown before has been asked for again: its file may hold a new
+     * picture (Coil keys files by when they changed, so the image is loaded again then).
+     */
+    val versions = mutableStateMapOf<String, Int>()
+
+    /** Whether the core's avatar changes are followed (once per process). Main thread. */
+    private var watching = false
+
+    fun reload(key: String) {
+        known.remove(key)
+        reloads[key] = (reloads[key] ?: 0) + 1
+    }
+
+    fun watch(app: AppServices) {
+        if (watching) return
+        watching = true
+        app.appScope.launch {
+            while (true) {
+                try {
+                    app.core.get().avatarChangesFlow().collect { (accountId, avatar) ->
+                        withContext(Dispatchers.Main) { reload("$accountId|$avatar") }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // The core isn't up (yet): follow it again in a moment.
+                }
+                delay(5_000)
+            }
+        }
+    }
 }
+
+private class KnownAvatar(val path: String, val atMs: Long)
+
+/** How long an avatar is shown before the core is asked for it again (from its disk copy, mostly). */
+private const val AVATAR_RECHECK_MS = 6 * 60 * 60 * 1000L
+
+private fun nowMs(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
+
+/**
+ * How many times [avatarUrl]'s picture may have been replaced on disk while shown: images of it
+ * are keyed by this, so they load the new picture.
+ */
+@Composable
+fun avatarVersion(accountId: String?, avatarUrl: String?): Int =
+    if (accountId == null || avatarUrl == null) 0 else Avatars.versions["$accountId|$avatarUrl"] ?: 0
+
+/** [avatarUrl] was just fetched anew (opened full size): avatars of it on screen look again. */
+fun avatarRefreshed(accountId: String, avatarUrl: String) = Avatars.reload("$accountId|$avatarUrl")
 
 /** Drops the cached picture of [avatarUrl] (it changed), here and in the core. */
 suspend fun forgetAvatar(app: AppServices, accountId: String, avatarUrl: String) {
@@ -188,9 +252,15 @@ fun rememberAvatarPath(accountId: String?, avatarUrl: String?): String? {
     val key = "$accountId|$avatarUrl"
     val app = LocalApp.current
     val generation = Avatars.generation
-    var path by remember(key, generation) { mutableStateOf(Avatars.known[key]) }
-    LaunchedEffect(key, generation) {
-        if (path != null) return@LaunchedEffect
+    val reload = Avatars.reloads[key] ?: 0
+    var path by remember(key, generation) { mutableStateOf(Avatars.known[key]?.path) }
+    LaunchedEffect(key, generation, reload) {
+        Avatars.watch(app)
+        val known = Avatars.known[key]
+        if (known != null && nowMs() - known.atMs < AVATAR_RECHECK_MS) {
+            path = known.path
+            return@LaunchedEffect
+        }
         val load = Avatars.inFlight.value[key] ?: run {
             val mine = app.appScope.async(start = CoroutineStart.LAZY) {
                 try {
@@ -211,8 +281,12 @@ fun rememberAvatarPath(accountId: String?, avatarUrl: String?): String? {
         }
         load.start()
         val result = load.await()
-        if (result != null) Avatars.known.put(key, result)
-        path = result
+        if (result != null) {
+            Avatars.known.put(key, KnownAvatar(result, nowMs()))
+            // Shown before: the file may hold a new picture now.
+            if (path != null) Avatars.versions[key] = (Avatars.versions[key] ?: 0) + 1
+        }
+        path = result ?: path
     }
     return path?.takeIf { it.isNotEmpty() }
 }

@@ -1,6 +1,7 @@
 package chat.estuary.ui.home
 
 import androidx.compose.runtime.rememberUpdatedState
+import chat.estuary.ui.common.nearest
 import chat.estuary.ui.common.neighbour
 import chat.estuary.ui.common.Shortcut
 import chat.estuary.ui.common.AppBackHandler
@@ -77,6 +78,9 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     /** A chat's info, from tapping its avatar in a list. */
     onOpenChatInfo: ((ChatRef) -> Unit)? = null,
+    /** WhatsApp status updates: someone's (account id, author id), and posting one (account id). */
+    onOpenStatus: (accountId: String, authorId: String) -> Unit = { _, _ -> },
+    onPostStatus: (accountId: String) -> Unit = {},
 ) {
     val app = LocalApp.current
     val inbox = coreViewModel { InboxViewModel(it, app.prefs.prefs.map { prefs -> prefs.pinFavourites }) }
@@ -140,6 +144,18 @@ fun HomeScreen(
                     val step = if (shortcut == Shortcut.NextChat) 1 else -1
                     neighbour(shownChats.orEmpty(), { it.chat == openChat }, step)?.let { open(it) }
                 }
+                Shortcut.NextUnreadChat, Shortcut.PreviousUnreadChat -> {
+                    val step = if (shortcut == Shortcut.NextUnreadChat) 1 else -1
+                    nearest(shownChats.orEmpty(), { it.chat == openChat }, step) { it.unreadCount > 0u || it.isMarkedUnread }
+                        ?.let { open(it) }
+                }
+                Shortcut.ChatsTab -> selectTab(HomeTab.Chats)
+                Shortcut.SpacesTab -> selectTab(HomeTab.Spaces)
+                Shortcut.SearchTab -> {
+                    searchOpenings++
+                    tab = HomeTab.Search
+                    crossed = null
+                }
                 else -> Unit
             }
         }
@@ -196,6 +212,8 @@ fun HomeScreen(
                 snackbarHostState = snackbar,
                 onOpenChatInfo = onOpenChatInfo,
                 onOpenSpace = onOpenSpace,
+                onOpenStatus = onOpenStatus,
+                onPostStatus = onPostStatus,
                 onSelectList = inbox::selectList,
                 onRefreshLists = inbox::refreshLists,
             )
@@ -230,7 +248,7 @@ fun HomeScreen(
     }
 
     if (showNew) {
-        AppPopup(onDismissRequest = { showNew = false }) {
+        AppPopup(onDismissRequest = { showNew = false }, scrollable = true) {
             Column(Modifier.padding(bottom = 24.dp)) {
                 Text(
                     stringResource(Res.string.tab_new),

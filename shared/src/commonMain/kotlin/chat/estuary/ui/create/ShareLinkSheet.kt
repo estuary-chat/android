@@ -46,7 +46,7 @@ fun ShareLinkSheet(core: EstuaryCore?, accounts: List<Account>, onDismiss: () ->
     var selected by remember { mutableStateOf(accounts.firstOrNull()) }
     val platform = LocalApp.current.platform
     val scope = rememberCoroutineScope()
-    AppPopup(onDismissRequest = onDismiss) {
+    AppPopup(onDismissRequest = onDismiss, scrollable = true) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),

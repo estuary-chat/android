@@ -26,6 +26,7 @@ mod whatsapp_calls;
 mod whatsapp_sound;
 mod whatsapp_video;
 mod whatsapp_extra;
+mod whatsapp_updates;
 mod whatsapp_link;
 
 use std::{
@@ -39,7 +40,7 @@ use futures_util::StreamExt;
 use tokio::{sync::OnceCell, time::MissedTickBehavior};
 
 use self::types::{
-    Account, AccountsListener, ChatList, ChatRef, ImportedStickerPack, ChatSummary, ChatTypingListener, DirectoryPage,
+    Account, AccountsListener, AvatarListener, ChatList, ChatRef, ImportedStickerPack, ChatSummary, ChatTypingListener, DirectoryPage,
     HistoryShare, InboxListener, InboxQuery,
     MessageSearchPage, NewRoom, PersonResult, QrMatrix, SpaceListListener, WhatsAppLinkListener,
 };
@@ -708,39 +709,67 @@ impl EstuaryCore {
         .await
     }
 
-    /// The path of a small avatar image for `avatar` (an `avatar_url`), fetched at most once a
-    /// day; `None` if there is none.
+    /// The path of a small avatar image for `avatar` (an `avatar_url`), fetched at most every
+    /// [`AVATAR_FRESH`] (and when the network says it changed); `None` if there is none.
     pub async fn load_avatar(
         &self,
         account_id: String,
         avatar: String,
     ) -> Result<Option<String>, CoreError> {
-        cached_avatar(self.shared.clone(), account_id, avatar, false).await
+        cached_avatar(self.shared.clone(), account_id, avatar, false, AVATAR_FRESH).await
     }
 
     /// The avatar `avatar` at full size (a file path), for viewing it on its own; `None` if
-    /// there is none.
+    /// there is none. Always fetched again (the cached copy when that fails), and the small
+    /// picture with it: opening a picture shows it as it is now. The app then looks at its small
+    /// avatars again.
     pub async fn load_full_avatar(
         &self,
         account_id: String,
         avatar: String,
     ) -> Result<Option<String>, CoreError> {
-        cached_avatar(self.shared.clone(), account_id, avatar, true).await
+        let full = cached_avatar(self.shared.clone(), account_id.clone(), avatar.clone(), true, Duration::ZERO).await?;
+        let _ = cached_avatar(self.shared.clone(), account_id, avatar, false, Duration::ZERO).await;
+        Ok(full)
     }
 
     /// Forgets the cached copies of avatar `avatar` (it changed), so the next load fetches it.
     pub async fn forget_avatar(&self, account_id: String, avatar: String) -> Result<(), CoreError> {
         let shared = self.shared.clone();
         runtime::run(async move {
-            let dir = shared.cache_dir.join("avatars").join(&account_id);
-            for full in [false, true] {
-                let path = dir.join(avatar_file(&avatar, full));
-                let _ = tokio::fs::remove_file(&path).await;
-                let _ = tokio::fs::remove_file(path.with_extension("none")).await;
-            }
+            forget_cached_avatar(&shared, &account_id, &avatar).await;
             Ok(())
         })
         .await
+    }
+
+    /// Tells `listener` of avatars whose picture changed (someone set or removed it), once their
+    /// cached copies are gone, so the app shows them again. Networks whose avatar URLs change
+    /// with the picture (Matrix's) don't need to.
+    pub fn subscribe_avatar_changes(&self, listener: Arc<dyn AvatarListener>) -> Arc<TaskHandle> {
+        let shared = self.shared.clone();
+        TaskHandle::new(runtime::handle().spawn(async move {
+            let mut list = shared.accounts.subscribe();
+            loop {
+                let networks = list.borrow_and_update().clone();
+                let mut streams = futures_util::stream::select_all(networks.iter().map(|n| {
+                    let account = n.id().to_string();
+                    n.avatar_changes().map(move |avatar| (account.clone(), avatar))
+                }));
+                loop {
+                    tokio::select! {
+                        changed = list.changed() => {
+                            if changed.is_err() { return; }
+                            break;
+                        }
+                        Some((account_id, avatar)) = streams.next() => {
+                            forget_cached_avatar(&shared, &account_id, &avatar).await;
+                            listener.on_avatar_changed(account_id, avatar);
+                        }
+                    }
+                }
+            }
+        }))
     }
 
     /// The chat's details and settings, and what the user may change.
@@ -1571,16 +1600,30 @@ impl EstuaryCore {
     }
 }
 
-/// A file name for a cache key.
-/// An avatar from the disk cache (fresh for a day), else fetched and cached: a file path, or
-/// `None` if there is no picture.
+/// How long a cached avatar is used before it's fetched again: a few days. Pictures are only
+/// fetched as they're shown (WhatsApp: at most three at a time), never all at once; one that
+/// changed is fetched again when the network says so (`subscribe_avatar_changes`).
+const AVATAR_FRESH: Duration = Duration::from_secs(3 * 24 * 60 * 60);
+
+/// Deletes the cached copies of `avatar` (small and full size, and "has none").
+async fn forget_cached_avatar(shared: &Shared, account_id: &str, avatar: &str) {
+    let dir = shared.cache_dir.join("avatars").join(account_id);
+    for full in [false, true] {
+        let path = dir.join(avatar_file(avatar, full));
+        let _ = tokio::fs::remove_file(&path).await;
+        let _ = tokio::fs::remove_file(path.with_extension("none")).await;
+    }
+}
+
+/// An avatar from the disk cache (if younger than `fresh`), else fetched and cached: a file
+/// path, or `None` if there is no picture.
 async fn cached_avatar(
     shared: Arc<Shared>,
     account_id: String,
     avatar: String,
     full: bool,
+    fresh: Duration,
 ) -> Result<Option<String>, CoreError> {
-    const FRESH: Duration = Duration::from_secs(24 * 60 * 60);
     runtime::run(async move {
         let dir = shared.cache_dir.join("avatars").join(&account_id);
         let path = dir.join(avatar_file(&avatar, full));
@@ -1591,10 +1634,10 @@ async fn cached_avatar(
                 .ok()
                 .and_then(|t| t.elapsed().ok())
         };
-        if age(&path).is_some_and(|a| a < FRESH) {
+        if age(&path).is_some_and(|a| a < fresh) {
             return Ok(Some(path.to_string_lossy().into_owned()));
         }
-        if age(&none).is_some_and(|a| a < FRESH) {
+        if age(&none).is_some_and(|a| a < fresh) {
             return Ok(None);
         }
         let network = shared.accounts.get(&account_id)?;

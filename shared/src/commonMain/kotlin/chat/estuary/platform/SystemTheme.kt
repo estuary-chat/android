@@ -11,6 +11,12 @@ expect fun systemColorScheme(dark: Boolean): ColorScheme?
 expect val hasSystemColors: Boolean
 
 /**
+ * The system's colours are its accent colour (the desktop), not the wallpaper's (Android): the
+ * option is named so, and they're the default (where there is one).
+ */
+expect val systemColorsFromAccent: Boolean
+
+/**
  * Makes the system's bars (status, navigation) readable over the app in its [dark] or light
  * theme. Nothing where the app has no such bars.
  */

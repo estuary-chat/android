@@ -246,7 +246,7 @@ private fun GroupUnread(group: SpaceGroup, unreadCount: Long, quietCount: Long) 
 fun SpaceGroupSheet(group: SpaceGroup, onDismiss: () -> Unit, onOpenSpace: (() -> Unit)? = null) {
     val app = LocalApp.current
     val space = group.space
-    AppPopup(onDismissRequest = onDismiss) {
+    AppPopup(onDismissRequest = onDismiss, scrollable = true) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

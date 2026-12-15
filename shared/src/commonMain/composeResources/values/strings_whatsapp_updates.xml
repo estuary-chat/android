@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WhatsApp Status and Channels, in the Chats list (off until turned on in Preferences). -->
+<resources>
+    <string name="prefs_whatsapp_status">WhatsApp Status</string>
+    <string name="prefs_whatsapp_status_summary">Your contacts' status updates at the top of the chat list, and posting your own</string>
+    <string name="prefs_whatsapp_channels">WhatsApp Channels</string>
+    <string name="prefs_whatsapp_channels_summary">Channels you follow show in the chat list</string>
+    <string name="filter_channels">Channels</string>
+
+    <!-- Status: the strip at the top of the chat list -->
+    <string name="status_title">Status</string>
+    <string name="status_my">My status</string>
+    <string name="status_add">Add status</string>
+
+    <!-- Status: the viewer -->
+    <string name="status_close">Close</string>
+    <string name="status_previous">Previous</string>
+    <string name="status_next">Next</string>
+    <string name="status_pause">Pause</string>
+    <string name="status_play">Play</string>
+    <string name="status_reply_hint">Reply…</string>
+    <string name="status_send_reply">Send reply</string>
+    <string name="status_reply_sent">Reply sent</string>
+    <string name="status_reaction_sent">Reaction sent</string>
+    <string name="status_viewers_title">Viewed by</string>
+    <string name="status_no_viewers">No one has seen it yet</string>
+    <plurals name="status_seen_by">
+        <item quantity="one">Seen by %1$d</item>
+        <item quantity="other">Seen by %1$d</item>
+    </plurals>
+    <string name="status_delete">Delete status</string>
+    <string name="status_delete_confirm">Delete this status update for everyone who got it?</string>
+    <string name="status_deleted">Status deleted</string>
+    <string name="status_cant_show">This status can't be shown here</string>
+    <string name="status_loading_failed">Couldn't load this status</string>
+
+    <!-- Status: posting -->
+    <string name="status_new_title">New status</string>
+    <string name="status_text_hint">Type a status</string>
+    <string name="status_colour">Background colour</string>
+    <string name="status_font">Font</string>
+    <string name="status_photo_video">Photo or video</string>
+    <string name="status_text_mode">Text</string>
+    <string name="status_caption_hint">Add a caption…</string>
+    <string name="status_post">Post</string>
+    <string name="status_posted">Status posted</string>
+    <string name="status_audience_contacts">Your contacts can see this.</string>
+    <plurals name="status_audience_except">
+        <item quantity="one">Your contacts except %1$d can see this.</item>
+        <item quantity="other">Your contacts except %1$d can see this.</item>
+    </plurals>
+    <plurals name="status_audience_only">
+        <item quantity="one">Only %1$d person can see this.</item>
+        <item quantity="other">Only %1$d people can see this.</item>
+    </plurals>
+    <string name="status_audience_unknown">WhatsApp hasn't told Estuary yet who sees your status. Open Status privacy in WhatsApp on your phone once, then try again.</string>
+    <string name="status_audience_unsupported">Your status goes to close friends or a custom list, which Estuary can't post to. Post this one from your phone.</string>
+    <string name="status_audience_hint">Change who sees your status in WhatsApp on your phone.</string>
+
+    <!-- Channels -->
+    <string name="channel_title">WhatsApp channel</string>
+    <string name="channel_follow">Follow</string>
+    <string name="channel_open">Open</string>
+    <string name="channel_unfollow">Unfollow</string>
+    <string name="channel_unfollow_confirm">Stop following %1$s? Its posts go from this device.</string>
+    <string name="channel_mute">Mute</string>
+    <string name="channel_unmute">Unmute</string>
+    <string name="channel_verified">Verified channel</string>
+    <string name="channel_share_link">Share link</string>
+    <string name="channel_followers">%1$s followers</string>
+    <string name="channel_views">%1$s views</string>
+    <string name="channel_read_only">Only the channel's admins can post</string>
+    <string name="channel_turn_on">Turn on WhatsApp Channels in Settings › Preferences to follow channels in Estuary.</string>
+    <string name="channel_turn_on_action">Turn on</string>
+</resources>

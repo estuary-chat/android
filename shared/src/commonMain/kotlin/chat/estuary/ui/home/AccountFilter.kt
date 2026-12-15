@@ -39,7 +39,7 @@ fun AccountFilterSheet(
     onDismiss: () -> Unit,
     onPick: (accountId: String?) -> Unit,
 ) {
-    AppPopup(onDismissRequest = onDismiss) {
+    AppPopup(onDismissRequest = onDismiss, scrollable = true) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text(
                 title,

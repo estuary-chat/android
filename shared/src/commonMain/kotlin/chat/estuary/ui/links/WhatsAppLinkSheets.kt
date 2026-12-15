@@ -59,6 +59,15 @@ fun LinkPrompts() {
             current.link,
             onDismiss = { DeepLinks.dismissPrompt(current) },
         )
+        is LinkPrompt.Channel -> {
+            val app = LocalApp.current
+            chat.estuary.ui.channels.ChannelLinkSheet(
+                current.accountId,
+                current.link,
+                onDismiss = { DeepLinks.dismissPrompt(current) },
+                onOpenChat = { chat, name -> app.requestOpenChat(ChatTarget(chat, name, isDirect = false)) },
+            )
+        }
         null -> Unit
     }
 }
@@ -67,7 +76,7 @@ fun LinkPrompts() {
 @Composable
 private fun AccountSheet(prompt: LinkPrompt.PickAccount) {
     val app = LocalApp.current
-    AppPopup(onDismissRequest = { DeepLinks.dismissPrompt(prompt) }) {
+    AppPopup(onDismissRequest = { DeepLinks.dismissPrompt(prompt) }, scrollable = true) {
         Column(Modifier.padding(bottom = 16.dp).navigationBarsPadding()) {
             Text(
                 stringResource(

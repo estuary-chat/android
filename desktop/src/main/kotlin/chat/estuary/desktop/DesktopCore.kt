@@ -4,9 +4,11 @@ import chat.estuary.core.CoreConfig
 import chat.estuary.core.CoreRuntime
 import chat.estuary.core.EstuaryCore
 import chat.estuary.core.OAuthClient
+import chat.estuary.prefs.AppPrefs
 import com.sun.jna.platform.win32.Crypt32Util
 import com.sun.jna.platform.win32.WinCrypt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -17,7 +19,7 @@ internal object DesktopPaths {
     private val os = System.getProperty("os.name").orEmpty()
     private val home = File(System.getProperty("user.home"))
     val isWindows = os.startsWith("Windows")
-    private val isMac = os.startsWith("Mac")
+    val isMac = os.startsWith("Mac")
     val isLinux = !isWindows && !isMac
 
     /** Private per-user data: the core's state and the store key. */
@@ -50,16 +52,14 @@ internal object DesktopPaths {
  * The key that encrypts the core's local stores, the desktop counterpart of the Android app's
  * Keystore-wrapped key: 32 random bytes, kept on disk only sealed by the OS for this user.
  * Windows: DPAPI (CryptProtectData), so only this Windows account can unseal it. Linux: the
- * desktop's keyring ([LinuxStoreKey]). macOS: to come (the Keychain).
+ * desktop's keyring ([LinuxStoreKey]). macOS: the login Keychain ([MacStoreKey]).
  */
 internal object DesktopStoreKey {
     private const val KEY_BYTES = 32
 
     fun getOrCreate(dir: File): ByteArray {
         if (DesktopPaths.isLinux) return LinuxStoreKey.getOrCreate(dir)
-        check(DesktopPaths.isWindows) {
-            "Keeping the store key on ${System.getProperty("os.name")} isn't supported yet (the macOS Keychain is to come)"
-        }
+        if (DesktopPaths.isMac) return MacStoreKey.getOrCreate(dir)
         val file = dir.resolve("store-key.dpapi")
         if (file.isFile) {
             return Crypt32Util.cryptUnprotectData(file.readBytes(), WinCrypt.CRYPTPROTECT_UI_FORBIDDEN)
@@ -74,8 +74,8 @@ internal object DesktopStoreKey {
         require(key.size == KEY_BYTES) { "not a store key" }
         when {
             DesktopPaths.isLinux -> LinuxStoreKey.replace(dir, key)
-            DesktopPaths.isWindows -> sealWindows(dir, key)
-            else -> error("Keeping the store key on ${System.getProperty("os.name")} isn't supported yet")
+            DesktopPaths.isMac -> MacStoreKey.replace(dir, key)
+            else -> sealWindows(dir, key)
         }
     }
 
@@ -88,9 +88,13 @@ internal object DesktopStoreKey {
     }
 }
 
-/** The desktop app's [CoreRuntime]: the core with the desktop's paths, key and names. */
-internal fun desktopCore(scope: CoroutineScope): CoreRuntime = CoreRuntime(
+/**
+ * The desktop app's [CoreRuntime]: the core with the desktop's paths, key and names, following
+ * [prefs] (read when the core starts).
+ */
+internal fun desktopCore(scope: CoroutineScope, prefs: () -> StateFlow<AppPrefs>): CoreRuntime = CoreRuntime(
     scope = scope,
+    prefs = prefs,
     create = {
         val core = EstuaryCore(
             CoreConfig(
@@ -102,7 +106,6 @@ internal fun desktopCore(scope: CoroutineScope): CoreRuntime = CoreRuntime(
                 cacheDir = DesktopPaths.cacheDir.resolve("core").absolutePath,
             ),
         )
-        core.start()
         core
     },
     onFailure = { e -> System.err.println("Rust core failed to start: $e") },

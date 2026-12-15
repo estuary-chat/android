@@ -5,6 +5,7 @@ import androidx.compose.runtime.setValue
 import chat.estuary.app.LocalApp
 import chat.estuary.resources.*
 import chat.estuary.ui.common.chatNameStyle
+import chat.estuary.ui.common.FilterButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -15,6 +16,10 @@ import androidx.compose.ui.text.font.FontWeight
 import chat.estuary.prefs.SpaceSort
 import chat.estuary.ui.common.NetworkBadge
 import chat.estuary.ui.common.networkName
+import chat.estuary.ui.common.AccountBadge
+import chat.estuary.ui.common.accountName
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Close
 import chat.estuary.ui.common.formatChatTimestamp
 import chat.estuary.ui.inbox.CountBadge
 import androidx.compose.foundation.clickable
@@ -101,6 +106,15 @@ fun SpacesTab(
     val app = LocalApp.current
     val prefs by app.prefs.prefs.collectAsStateWithLifecycle()
     var filters by remember { mutableStateOf(emptySet<SpaceFilter>()) }
+    fun toggle(filter: SpaceFilter) {
+        filters = if (filter in filters) {
+            filters - filter
+        } else {
+            // Matrix and WhatsApp exclude each other.
+            filters - filter.excluded() + filter
+        }
+    }
+    val desktop = app.platform.mouseAndKeyboard
     val all = spaces?.let { all -> if (accountId == null) all else all.filter { it.space.accountId == accountId } }
     // Network filters only when there are spaces of both networks to tell apart.
     val bothNetworks = all.orEmpty().map { it.space.network }.toSet().size > 1
@@ -110,7 +124,25 @@ fun SpacesTab(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(Res.string.tab_spaces), style = MaterialTheme.typography.headlineSmall) },
+                title = {
+                    Text(stringResource(Res.string.tab_spaces), style = MaterialTheme.typography.headlineSmall)
+                },
+                actions = {
+                    // The desktop: order and filters behind a button at the right, not chips.
+                    if (desktop) {
+                        SpaceFilterMenu(
+                            sort = prefs.spacesSort,
+                            onSort = { sort -> app.prefs.update { it.copy(spacesSort = sort) } },
+                            filters = filters,
+                            networks = bothNetworks && account == null,
+                            onToggle = ::toggle,
+                            onClear = { filters = emptySet() },
+                            account = account,
+                            onClearAccount = onClearAccount,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    }
+                },
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -118,22 +150,17 @@ fun SpacesTab(
         // The chips sit on the page above the list, as on the Chats tab (the list doesn't scroll
         // under them).
         Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
-            SpaceFilterRow(
-                sort = prefs.spacesSort,
-                onSort = { sort -> app.prefs.update { it.copy(spacesSort = sort) } },
-                filters = filters,
-                networks = bothNetworks && account == null,
-                onToggle = { filter ->
-                    filters = if (filter in filters) {
-                        filters - filter
-                    } else {
-                        // Matrix and WhatsApp exclude each other.
-                        filters - filter.excluded() + filter
-                    }
-                },
-                account = account,
-                onClearAccount = onClearAccount,
-            )
+            if (!desktop) {
+                SpaceFilterRow(
+                    sort = prefs.spacesSort,
+                    onSort = { sort -> app.prefs.update { it.copy(spacesSort = sort) } },
+                    filters = filters,
+                    networks = bothNetworks && account == null,
+                    onToggle = ::toggle,
+                    account = account,
+                    onClearAccount = onClearAccount,
+                )
+            }
             val list = all?.let { remember(it, filters, prefs.spacesSort) { arrange(it, filters, prefs.spacesSort) } }
             when {
                 list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -191,6 +218,93 @@ private fun arrange(spaces: List<SpaceSummary>, filters: Set<SpaceFilter>, sort:
         // Spaces without any activity (nothing joined yet) last, by name.
         SpaceSort.Recent -> shown.sortedByDescending { it.lastActivityMs ?: 0uL }
     }
+}
+
+/**
+ * The desktop's [SpaceFilterRow]: the order and the filters in one menu behind a [FilterButton]
+ * at the right of the title bar.
+ */
+@Composable
+private fun SpaceFilterMenu(
+    sort: SpaceSort,
+    onSort: (SpaceSort) -> Unit,
+    filters: Set<SpaceFilter>,
+    networks: Boolean,
+    onToggle: (SpaceFilter) -> Unit,
+    onClear: () -> Unit,
+    account: Account?,
+    onClearAccount: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    val available = SpaceFilter.entries.filter { networks || it == SpaceFilter.Unread }
+    val shown = buildList {
+        account?.let { add(accountName(it)) }
+        available.filter { it in filters }.forEach { add(spaceFilterLabel(it)) }
+    }
+    val allSpaces = stringResource(Res.string.spaces_all)
+    Box(modifier) {
+        FilterButton(active = shown, onClick = { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val tick: @Composable (Boolean) -> Unit = { on ->
+                if (on) Icon(Icons.Default.Check, null) else Spacer(Modifier.size(24.dp))
+            }
+            DropdownMenuItem(
+                text = { Text(allSpaces) },
+                leadingIcon = { tick(shown.isEmpty()) },
+                onClick = {
+                    open = false
+                    onClear()
+                    if (account != null) onClearAccount()
+                },
+            )
+            if (account != null) {
+                DropdownMenuItem(
+                    text = { Text(accountName(account), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { AccountBadge(account, Modifier.size(24.dp)) },
+                    trailingIcon = { Icon(Icons.Default.Close, stringResource(Res.string.filter_all_accounts)) },
+                    onClick = {
+                        open = false
+                        onClearAccount()
+                    },
+                )
+            }
+            HorizontalDivider()
+            available.forEach { filter ->
+                DropdownMenuItem(
+                    text = { Text(spaceFilterLabel(filter)) },
+                    leadingIcon = { tick(filter in filters) },
+                    trailingIcon = when (filter) {
+                        SpaceFilter.Matrix -> { { NetworkBadge(NetworkKind.MATRIX, Modifier.size(18.dp)) } }
+                        SpaceFilter.WhatsApp -> { { NetworkBadge(NetworkKind.WHATS_APP, Modifier.size(18.dp)) } }
+                        SpaceFilter.Unread -> null
+                    },
+                    onClick = { onToggle(filter) },
+                )
+            }
+            HorizontalDivider()
+            listOf(
+                SpaceSort.Recent to Res.string.spaces_sort_recent,
+                SpaceSort.Alphabetical to Res.string.spaces_sort_name,
+            ).forEach { (option, label) ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(label)) },
+                    leadingIcon = { tick(option == sort) },
+                    onClick = {
+                        open = false
+                        onSort(option)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun spaceFilterLabel(filter: SpaceFilter): String = when (filter) {
+    SpaceFilter.Unread -> stringResource(Res.string.filter_unread)
+    SpaceFilter.Matrix -> networkName(NetworkKind.MATRIX)
+    SpaceFilter.WhatsApp -> networkName(NetworkKind.WHATS_APP)
 }
 
 /** The order (a chip with a menu) and the quick filters of the Spaces tab. */

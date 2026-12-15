@@ -1,0 +1,103 @@
+# Builds the Mac app (Apple Silicon) to try, from the macos branch or by hand: a debug build,
+# ad-hoc signed (not notarised), as a DMG, then starts it once on the runner to see that it opens.
+# Nothing is published; the run's artifacts hold the DMG and what the test run saw (a screenshot,
+# the app's output and the core's log).
+#
+# Opening the DMG's app on a Mac: it isn't notarised, so macOS refuses it at first. Either
+# System Settings › Privacy & Security › Open Anyway, or once in Terminal:
+#   xattr -dr com.apple.quarantine /Applications/Estuary.app
+# Estuary keeps its store key in the login Keychain; each new (ad-hoc signed) build asks once for
+# access to it: Always Allow.
+
+name: macOS
+
+on:
+  push:
+    branches: [macos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The JDK the app is built and packaged with (its runtime goes into the app).
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: microsoft
+          java-version: '25'
+
+      # Rust from rustup on the runner, at the version rust/rust-toolchain.toml pins.
+      - name: Rust toolchain
+        working-directory: rust
+        run: cargo --version
+
+      # The Mac core has no call media (decisions.md: calls on macOS come later), so the bindings
+      # come from the same core. A debug core: quicker to build, slower to run.
+      - name: Build the app
+        run: |
+          build() { bash ./gradlew --no-daemon -Pestuary.hostCoreCalls=false "$@"; }
+          build :bindings:uniffiBindgen
+          build :desktop:createDistributable
+
+      # Ad-hoc signed as a whole (Apple Silicon runs only signed code; this signature names no
+      # one), then into a DMG.
+      - name: Sign and package
+        run: |
+          app="$(find desktop/build/compose/binaries/main/app -maxdepth 1 -name '*.app' | head -n 1)"
+          [ -n "$app" ] || { echo "::error::No .app was built"; exit 1; }
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          mkdir -p out
+          hdiutil create -volname Estuary -srcfolder "$app" -ov -format UDZO "out/Estuary-${GITHUB_SHA::7}-macos-arm64.dmg"
+          echo "APP=$app" >> "$GITHUB_ENV"
+
+      # Starts the app as a user would and leaves it 60 seconds: still running then means it
+      # opened (the core started and the window came up). Its window is in the screenshot.
+      - name: Try it
+        run: |
+          mkdir -p out/try
+          "$APP/Contents/MacOS/Estuary" > out/try/output.txt 2>&1 &
+          pid=$!
+          sleep 60
+          screencapture -x out/try/screen.png || echo "No screenshot"
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "Estuary is running after 60 seconds"
+            kill "$pid"; wait "$pid" 2>/dev/null || true
+          else
+            status=0
+            wait "$pid" || status=$?
+            echo "::error::Estuary exited within 60 seconds (status $status); see the try artifact"
+            failed=1
+          fi
+          cp -R "$HOME/Library/Application Support/Estuary/core/logs" out/try/ 2>/dev/null || true
+          exit "${failed:-0}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: estuary-macos-arm64
+          path: out/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: try
+          path: out/try
+          if-no-files-found: ignore
+          retention-days: 14

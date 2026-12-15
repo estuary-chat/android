@@ -78,9 +78,40 @@ impl MatrixTimeline {
     ) -> Result<(), CoreError> {
         use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 
-        let room_id = matrix_sdk::ruma::RoomId::parse(&from_chat)
+        let (text, html) = match &answer.msgtype {
+            MessageType::Text(text) => (
+                text.body.clone(),
+                text.formatted
+                    .as_ref()
+                    .filter(|f| f.format == MessageFormat::Html)
+                    .map(|f| f.body.clone()),
+            ),
+            other => (other.body().to_owned(), None),
+        };
+        let (original, plain, html) = self
+            .private_reply_text(&from_chat, &event_id, &text, html.as_deref())
+            .await?;
+        let mut content = RoomMessageEventContent::text_html(plain, html);
+        content.mentions = answer.mentions.clone();
+        self.timeline
+            .send_with_extra_content(content.into(), Some(private_reply::extra(&original)))
+            .await
+            .map(drop)
+            .map_err(|e| CoreError::network(format!("cannot send message: {e}")))
+    }
+
+    /// `text` (and its `html`) as a private reply to message `event_id` of `from_chat`: the
+    /// message replied to, and the answer with the fallback quote above it (plain, HTML).
+    async fn private_reply_text(
+        &self,
+        from_chat: &str,
+        event_id: &str,
+        text: &str,
+        html: Option<&str>,
+    ) -> Result<(private_reply::Original, String, String), CoreError> {
+        let room_id = matrix_sdk::ruma::RoomId::parse(from_chat)
             .map_err(|e| CoreError::invalid_argument(format!("bad room id: {e}")))?;
-        let target = EventId::parse(&event_id)
+        let target = EventId::parse(event_id)
             .map_err(|e| CoreError::invalid_argument(format!("bad event id: {e}")))?;
         let from = self
             .timeline
@@ -102,16 +133,6 @@ impl MatrixTimeline {
             event_id: target.to_string(),
             sender: sender.as_ref().map(ToString::to_string),
         };
-        let (text, html) = match &answer.msgtype {
-            MessageType::Text(text) => (
-                text.body.clone(),
-                text.formatted
-                    .as_ref()
-                    .filter(|f| f.format == MessageFormat::Html)
-                    .map(|f| f.body.clone()),
-            ),
-            other => (other.body().to_owned(), None),
-        };
         let via = self.via(None);
         let mut via: Vec<&str> = via.iter().map(String::as_str).collect();
         if let Some(sender) = &sender
@@ -119,15 +140,8 @@ impl MatrixTimeline {
         {
             via.push(sender.server_name().as_str());
         }
-        let (plain, html) =
-            private_reply::compose(&text, html.as_deref(), &original, &excerpt, &via);
-        let mut content = RoomMessageEventContent::text_html(plain, html);
-        content.mentions = answer.mentions.clone();
-        self.timeline
-            .send_with_extra_content(content.into(), Some(private_reply::extra(&original)))
-            .await
-            .map(drop)
-            .map_err(|e| CoreError::network(format!("cannot send message: {e}")))
+        let (plain, html) = private_reply::compose(text, html, &original, &excerpt, &via);
+        Ok((original, plain, html))
     }
 
     /// The MSC4553 object for forwarding `source` (a message of a room this account is in), and
@@ -1004,12 +1018,18 @@ impl NetworkTimeline for MatrixTimeline {
             }
             None => None,
         };
+        // A private reply ("Reply privately"): a message of another room, quoted in the caption
+        // as for text (Matrix has no reply across rooms).
+        let private_from = upload
+            .reply_from_chat
+            .clone()
+            .filter(|from| from.as_str() != self.timeline.room().room_id().as_str());
         let in_reply_to = match &upload.reply_to {
-            Some(id) => Some(
+            Some(id) if private_from.is_none() => Some(
                 EventId::parse(id)
                     .map_err(|e| CoreError::invalid_argument(format!("bad event id: {e}")))?,
             ),
-            None => None,
+            _ => None,
         };
         // A file forwarded from a Matrix message: MSC4553, with Extera's fallback as the caption.
         // From elsewhere: Estuary's old mark (there is no original to embed).
@@ -1048,11 +1068,32 @@ impl NetworkTimeline for MatrixTimeline {
                     }
                     None => (None, None),
                 };
-                (
-                    caption,
-                    mentions,
-                    upload.forwarded.then(super::message_info::forwarded_marker),
-                )
+                match (&private_from, &upload.reply_to) {
+                    (Some(from), Some(target)) => {
+                        use matrix_sdk::ruma::events::room::message::MessageFormat;
+                        let (text, html) = caption.as_ref().map_or_else(Default::default, |c| {
+                            let html = c
+                                .formatted
+                                .as_ref()
+                                .filter(|f| f.format == MessageFormat::Html)
+                                .map(|f| f.body.clone());
+                            (c.body.clone(), html)
+                        });
+                        let (original, plain, html) = self
+                            .private_reply_text(from, target, &text, html.as_deref())
+                            .await?;
+                        (
+                            Some(TextMessageEventContent::html(plain, html)),
+                            mentions,
+                            Some(private_reply::extra(&original)),
+                        )
+                    }
+                    _ => (
+                        caption,
+                        mentions,
+                        upload.forwarded.then(super::message_info::forwarded_marker),
+                    ),
+                }
             }
         };
         let config = AttachmentConfig {

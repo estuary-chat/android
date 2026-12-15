@@ -669,6 +669,18 @@ class TimelineViewModel(
 
     fun cancelReply() = _state.update { it.copy(replyTo = null) }
 
+    /**
+     * What a file sent now replies to: the reply being written (a message here), else the private
+     * reply (a group's message). Both are cleared: the file is that reply.
+     */
+    fun takeReply(): ReplyTarget? {
+        val current = _state.value
+        val target = current.replyTo?.eventId?.let { ReplyTarget(it) }
+            ?: current.privateReply?.let { reply -> reply.event.eventId?.let { ReplyTarget(it, reply.fromChat.id) } }
+        _state.update { it.copy(replyTo = null, privateReply = null) }
+        return target
+    }
+
     /** Called while the chat is visible and new items arrive; debounced. */
     fun markAsRead() {
         markReadJob?.cancel()

@@ -381,6 +381,13 @@ pub trait Network: Send + Sync {
         futures_util::stream::empty().boxed()
     }
 
+    /// Avatars (`avatar_url`s) whose picture changed (set or removed), as they change, when the
+    /// URL stays the same (WhatsApp's are the person's or group's id). Matrix's URL changes with
+    /// the picture, so it says nothing.
+    fn avatar_changes(&self) -> BoxStream<'static, String> {
+        futures_util::stream::empty().boxed()
+    }
+
     /// The device's network changed: reconnect now instead of waiting for a timeout or backoff.
     async fn reconnect(&self) {}
 

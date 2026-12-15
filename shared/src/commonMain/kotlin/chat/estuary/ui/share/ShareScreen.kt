@@ -244,7 +244,7 @@ fun sendToChats(app: AppServices, share: SharePayload, chats: List<ChatRef>) {
         if (share.uris.isNotEmpty()) {
             val drafts = share.uris.map { Draft(it, app.mediaTools.mimeType(it) ?: "application/octet-stream") }
             share.text?.let { drafts.first().caption = it }
-            sendDrafts(app, chat, drafts, hd = false, replyTo = null)
+            sendDrafts(app, chat, drafts, hd = false, reply = null)
         } else {
             val text = share.text ?: continue
             app.appScope.launch {

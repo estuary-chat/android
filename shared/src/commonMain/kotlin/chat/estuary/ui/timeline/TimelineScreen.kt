@@ -1,6 +1,8 @@
 package chat.estuary.ui.timeline
 
 import chat.estuary.ui.common.onSecondaryClick
+import chat.estuary.ui.channels.ChannelBar
+import chat.estuary.ui.channels.compactCount
 import chat.estuary.ui.common.Shortcut
 import chat.estuary.platform.AcceptKeyboardImages
 import androidx.compose.runtime.getValue
@@ -406,8 +408,7 @@ private fun TimelineContent(
             onSend = { drafts, hd ->
                 picked = null
                 pickedCaption = null
-                sendDrafts(app, chat, drafts, hd, state.replyTo?.eventId)
-                viewModel.cancelReply()
+                sendDrafts(app, chat, drafts, hd, viewModel.takeReply())
             },
         )
     }
@@ -460,6 +461,14 @@ private fun TimelineContent(
                     onDelete = { forEveryone -> viewModel.deleteSelected(forEveryone) },
                     allStarred = selectedEvents.isNotEmpty() && selectedEvents.all { it.eventId in state.starred },
                     onStar = { viewModel.starSelected(name) },
+                    onSave = if (selectedEvents.any { it.attachedMedia() != null }) {
+                        {
+                            saveMediaForUser(app, chat.accountId, viewModel.selectedEvents())
+                            viewModel.clearSelection()
+                        }
+                    } else {
+                        null
+                    },
                 )
             } else if (searchOpen) {
                 TopAppBar(
@@ -583,7 +592,11 @@ private fun TimelineContent(
         bottomBar = {
             val typing by viewModel.typing.collectAsStateWithLifecycle()
             val onlyAdminsPost by viewModel.onlyAdminsPost.collectAsStateWithLifecycle()
-            Column {
+            val chatSummary by viewModel.summary.collectAsStateWithLifecycle()
+            // A WhatsApp channel is read-only: its bar instead of the composer.
+            if (chatSummary?.isChannel == true) {
+                ChannelBar(chat, muted = chatSummary?.isMuted == true)
+            } else Column {
             if (threadRoot == null) {
                 ScheduledBar(
                     chat,
@@ -632,10 +645,7 @@ private fun TimelineContent(
                 isDirect = isDirect,
                 incoming = sharedText,
                 onIncomingUsed = { sharedText = null },
-                onKeyboardImage = { uri ->
-                    sendKeyboardContent(app, chat, uri, state.replyTo?.eventId)
-                    viewModel.cancelReply()
-                },
+                onKeyboardImage = { uri -> sendKeyboardContent(app, chat, uri, viewModel.takeReply()) },
                 onAttach = { attaching = true },
                 onPasteFiles = { picked = it },
                 formatting = formatting,
@@ -649,17 +659,13 @@ private fun TimelineContent(
                 makeSticker = if (chat.network == NetworkKind.WHATS_APP) {
                     { uri ->
                         // As a sticker from the keyboard: made 512×512 WebP and sent.
-                        sendKeyboardContent(app, chat, uri, state.replyTo?.eventId)
-                        viewModel.cancelReply()
+                        sendKeyboardContent(app, chat, uri, viewModel.takeReply())
                     }
                 } else {
                     null
                 },
                 sendPackSticker = if (chat.network == NetworkKind.WHATS_APP) {
-                    { file ->
-                        sendPackSticker(app, chat, file, state.replyTo?.eventId)
-                        viewModel.cancelReply()
-                    }
+                    { file -> sendPackSticker(app, chat, file, viewModel.takeReply()) }
                 } else {
                     null
                 },
@@ -671,10 +677,7 @@ private fun TimelineContent(
                 } else {
                     null
                 },
-                onVoice = { recording ->
-                    sendVoice(app, chat, recording, state.replyTo?.eventId)
-                    viewModel.cancelReply()
-                },
+                onVoice = { recording -> sendVoice(app, chat, recording, viewModel.takeReply()) },
             )
             }
         },
@@ -1160,6 +1163,7 @@ private fun TimelineList(
                                 albumSelected = row.events.mapNotNull { it.eventId }.let { it.isNotEmpty() && state.selected.containsAll(it) },
                                 onToggleSelect = { viewModel.toggleSelectedAll(row.events) },
                                 onToggleReaction = viewModel::toggleReaction,
+                                onSaveAll = { saveMediaForUser(app, chat.accountId, row.events) },
                             )
                         }
                         is TimelineRow.Notice -> CenteredNote(stateChangeText(row.change), chip = looks.onWallpaper)
@@ -1436,9 +1440,24 @@ private fun MessageBubble(
             val hovered by hover.collectIsHoveredAsState()
             var focused by remember { mutableStateOf(false) }
             // The message's touch area: the bubble and the gutter beside it on its open side, so a
-            // short message can be swiped, pressed or selected from next to it too.
-            Box(
-                contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart,
+            // short message can be swiped, pressed or selected from next to it too. The desktop's
+            // actions show beside it there while the mouse is on it.
+            BubbleWithHoverBar(
+                own = own,
+                gutter = BUBBLE_GUTTER,
+                bar = if (hoverable && (hovered || focused) && !selecting) {
+                    {
+                        MessageHoverBar(
+                            event,
+                            canReply = event.canReply && event.eventId != null,
+                            onReact = { onToggleReaction(event, it) },
+                            onReply = { onReply(event) },
+                            onMore = { onLongPress(event) },
+                        )
+                    }
+                } else {
+                    null
+                },
                 modifier = Modifier
                     .then(if (hoverable) Modifier.hoverable(hover).onFocusChanged { focused = it.hasFocus }.focusGroup() else Modifier)
                     .onSecondaryClick(onHold)
@@ -1448,8 +1467,7 @@ private fun MessageBubble(
                         indication = null,
                         onClick = onPress,
                         onLongClick = if (hoverable) null else onHold,
-                    )
-                    .padding(start = if (own) BUBBLE_GUTTER else 0.dp, end = if (own) 0.dp else BUBBLE_GUTTER),
+                    ),
             ) {
                 Surface(
                     shape = shape,
@@ -1524,20 +1542,10 @@ private fun MessageBubble(
                                 showTime = appearance.messageTimes == MessageTimes.InBubbles,
                                 // No bubble around large emoji: the time gets a small one of its own.
                                 pill = bigEmoji > 0,
+                                views = event.views,
                             )
                     }
                     }
-                }
-                if (hoverable && (hovered || focused) && !selecting) {
-                    MessageHoverBar(
-                        event,
-                        canReply = event.canReply && event.eventId != null,
-                        onReact = { onToggleReaction(event, it) },
-                        onReply = { onReply(event) },
-                        onMore = { onLongPress(event) },
-                        // Over the bubble's far top corner, toward the side it isn't sent from.
-                        modifier = Modifier.align(if (own) Alignment.TopStart else Alignment.TopEnd),
-                    )
                 }
             }
             if (event.reactions.isNotEmpty()) {
@@ -1736,11 +1744,13 @@ private fun ColumnScope.BubbleFooter(
     showTime: Boolean,
     /** On a small background of its own (for messages without a bubble). */
     pill: Boolean = false,
+    /** How many saw it (WhatsApp channel posts). */
+    views: ULong? = null,
 ) {
     val muted = LocalContentColor.current.copy(alpha = 0.7f)
     // No tick for sent messages: "Seen by …" under the bubble says more.
     val status = own && sendState != SendState.Sent
-    if (!showTime && !edited && !status) return
+    if (!showTime && !edited && !status && views == null) return
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1757,6 +1767,9 @@ private fun ColumnScope.BubbleFooter(
                 },
             ),
     ) {
+        if (views != null) {
+            Text(stringResource(Res.string.channel_views, compactCount(views)), style = MaterialTheme.typography.labelSmall, color = muted)
+        }
         if (edited) {
             Text(stringResource(Res.string.timeline_edited), style = MaterialTheme.typography.labelSmall, color = muted)
         }
@@ -2133,6 +2146,11 @@ private fun Composer(
         }
     }
     val focus = remember { FocusRequester() }
+    // The desktop: the field has the cursor as soon as the chat opens (from the list, search or a
+    // shortcut), so typing goes straight into it.
+    if (LocalApp.current.platform.mouseAndKeyboard) {
+        LaunchedEffect(draftKey) { runCatching { focus.requestFocus() } }
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
     // The keyboard's height, read where it's needed rather than here: read here, the whole
@@ -2334,6 +2352,9 @@ private fun Composer(
                         if (emojiOpen) {
                             focus.requestFocus()
                             keyboard?.show()
+                            // On a phone the keyboard coming up closes the panel (it takes its
+                            // place); the desktop has none, so the panel goes now.
+                            if (services.platform.mouseAndKeyboard) emojiOpen = false
                         } else {
                             keyboardLeaving = imeBottom() > 0
                             emojiOpen = true
@@ -2611,7 +2632,7 @@ private fun AttachSheet(
     /** Sets up an event (WhatsApp); `null`: the chat can't have them. */
     onEvent: (() -> Unit)? = null,
 ) {
-    AppPopup(onDismissRequest = onDismiss) {
+    AppPopup(onDismissRequest = onDismiss, scrollable = true) {
         Column(Modifier.padding(bottom = 24.dp)) {
             listOfNotNull(
                 Triple(Res.drawable.ic_image, Res.string.attach_gallery, onGallery),

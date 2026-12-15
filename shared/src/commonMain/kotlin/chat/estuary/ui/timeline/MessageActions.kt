@@ -134,7 +134,7 @@ fun MessageActionsSheet(
     val emojiPrefsStore = LocalApp.current.preferences("emoji")
     val emojiPrefs = remember { EmojiPrefs(emojiPrefsStore) }
     val quick = remember { emojiPrefs.quickReactions() }
-    AppPopup(onDismissRequest = onDismiss) {
+    AppPopup(onDismissRequest = onDismiss, scrollable = true) {
         Column(Modifier.padding(bottom = 24.dp)) {
             if (sent) {
                 Row(

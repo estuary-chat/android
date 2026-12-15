@@ -7,6 +7,10 @@ import chat.estuary.notifications.ChatTarget
 import chat.estuary.resources.Res
 import chat.estuary.resources.media_save_failed
 import chat.estuary.resources.media_saved
+import chat.estuary.resources.media_saved_count
+import chat.estuary.resources.media_saved_some
+import org.jetbrains.compose.resources.getPluralString
+import org.jetbrains.compose.resources.getString
 import chat.estuary.ui.common.UiText
 import chat.estuary.ui.common.asUiText
 import chat.estuary.ui.common.with
@@ -77,7 +81,7 @@ interface Platform {
      * Opens a sign-in page (Matrix's account page for OAuth): Android's Custom Tab over the app,
      * the browser on the desktop. `false` if there's no browser to open it in.
      */
-    fun openSignInPage(url: String): Boolean
+    suspend fun openSignInPage(url: String): Boolean
 
     /**
      * Gets ready for the browser's return from a sign-in page and gives the redirect URI to sign
@@ -130,6 +134,20 @@ interface Platform {
     suspend fun saveForUser(path: String, mimeType: String?, filename: String?) {
         val saved = runCatching { saveToDevice(path, mimeType, filename) }.getOrDefault(false)
         toast(if (saved) Res.string.media_saved else Res.string.media_save_failed)
+    }
+
+    /**
+     * [saveForUser] for several files at once (an album, a selection), [total] of them asked for
+     * ([files] are those that could be downloaded): one message for all.
+     */
+    suspend fun saveAllForUser(files: List<FileToSave>, total: Int) {
+        val saved = files.count { runCatching { saveToDevice(it.path, it.mimeType, it.filename) }.getOrDefault(false) }
+        val text = when {
+            saved == 0 -> getString(Res.string.media_save_failed)
+            saved < total -> getString(Res.string.media_saved_some, saved, total)
+            else -> getPluralString(Res.plurals.media_saved_count, saved, saved)
+        }
+        toast(text.asUiText())
     }
 
     /** Copies the file at [path] into [uri], a file the user chose (see [rememberDocumentCreator]). */
@@ -207,3 +225,6 @@ fun icsEvent(title: String, startMs: Long, endMs: Long, place: String?, details:
         append("END:VEVENT\r\nEND:VCALENDAR\r\n")
     }
 }
+
+/** A file to save for the user ([Platform.saveAllForUser]), as [Platform.saveForUser] takes one. */
+data class FileToSave(val path: String, val mimeType: String?, val filename: String?)

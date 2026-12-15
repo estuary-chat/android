@@ -16,6 +16,8 @@ actual fun systemColorScheme(dark: Boolean): ColorScheme? {
     return if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
 }
 
+actual val systemColorsFromAccent: Boolean = false
+
 actual val hasSystemColors: Boolean = true
 
 @Composable

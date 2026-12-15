@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,9 +61,9 @@ import org.jetbrains.compose.resources.stringResource
 import chat.estuary.core.MessageBody
 
 /**
- * A poll in its bubble: tap an answer to vote (or change the vote), results as bars once they
- * may be seen (the user voted on an open poll that shows votes, or the poll ended). A WhatsApp
- * poll may be anonymous (only counts, never who voted), a quiz (its right answer marked once the
+ * A poll in its bubble: tap an answer to vote (or change the vote), results as bars whether or not
+ * the user voted. A Matrix poll that hides them until it ends shows them early only when the user
+ * asks, after a warning; a quiz once the user answered. A WhatsApp poll may be anonymous (only counts, never who voted), a quiz (its right answer marked once the
  * user answered, and the answer then final) or close on its own at a set time, and may let
  * everyone add answers ([onAddAnswer]).
  */
@@ -75,6 +76,9 @@ fun PollContent(body: MessageBody.Poll, onVote: (List<String>) -> Unit, onEnd: (
     // An anonymous poll's voters, shown only after the user confirms they want to see them.
     var confirmReveal by remember { mutableStateOf(false) }
     var addingAnswer by remember { mutableStateOf(false) }
+    // A Matrix poll's hidden results, shown early once the user confirms.
+    var showHidden by rememberSaveable { mutableStateOf(false) }
+    var confirmShowHidden by remember { mutableStateOf(false) }
     Column(Modifier.widthIn(min = 240.dp, max = 320.dp)) {
         Text(body.question, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         if (poll == null) return@Column
@@ -92,7 +96,9 @@ fun PollContent(body: MessageBody.Poll, onVote: (List<String>) -> Unit, onEnd: (
         )
         Spacer(Modifier.height(6.dp))
         val voted = poll.answers.any { it.isOwnVote }
-        val results = ended || (poll.disclosed && voted)
+        val hidden = !poll.disclosed && !ended && !showHidden
+        // A quiz's counts would give its answer away.
+        val results = !hidden && (!poll.isQuiz || voted || ended)
         // A quiz's answer counts once given; then the right one shows.
         val answered = poll.isQuiz && voted
         val showCorrect = poll.isQuiz && (voted || ended)
@@ -166,7 +172,9 @@ fun PollContent(body: MessageBody.Poll, onVote: (List<String>) -> Unit, onEnd: (
                 buildString {
                     append(pluralStringResource(Res.plurals.poll_voters, poll.voters.toInt(), poll.voters.toInt()))
                     if (ended) append(" · ").append(stringResource(Res.string.poll_ended))
-                    else if (!poll.disclosed) append(" · ").append(stringResource(Res.string.poll_hidden))
+                    else if (!poll.disclosed) {
+                        append(" · ").append(stringResource(if (hidden) Res.string.poll_hidden else Res.string.poll_hidden_shown))
+                    }
                     if (closes != null) append(" · ").append(stringResource(Res.string.poll_closes, closes))
                 },
                 style = MaterialTheme.typography.labelSmall,
@@ -182,6 +190,11 @@ fun PollContent(body: MessageBody.Poll, onVote: (List<String>) -> Unit, onEnd: (
                 Icon(Icons.Default.Add, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(Res.string.poll_add_answer))
+            }
+        }
+        if (hidden) {
+            TextButton(onClick = { confirmShowHidden = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text(stringResource(Res.string.poll_show_hidden))
             }
         }
         // Who voted for what, like WhatsApp's "View votes" (once results may be seen). In an
@@ -208,6 +221,20 @@ fun PollContent(body: MessageBody.Poll, onVote: (List<String>) -> Unit, onEnd: (
                 }) { Text(stringResource(Res.string.poll_reveal_show)) }
             },
             dismissButton = { TextButton(onClick = { confirmReveal = false }) { Text(stringResource(Res.string.action_cancel)) } },
+        )
+    }
+    if (confirmShowHidden) {
+        SheetDialog(
+            onDismissRequest = { confirmShowHidden = false },
+            title = { Text(stringResource(Res.string.poll_show_hidden_title)) },
+            text = { Text(stringResource(Res.string.poll_show_hidden_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmShowHidden = false
+                    showHidden = true
+                }) { Text(stringResource(Res.string.poll_reveal_show)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmShowHidden = false }) { Text(stringResource(Res.string.action_cancel)) } },
         )
     }
     if (addingAnswer && poll != null) {

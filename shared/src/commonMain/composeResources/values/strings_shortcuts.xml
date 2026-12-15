@@ -1,0 +1,18 @@
+<resources>
+    <!-- Keyboard shortcuts (desktop): Ctrl+/ or F1 lists them -->
+    <string name="shortcuts_title">Keyboard shortcuts</string>
+    <string name="shortcuts_search">Search chats and messages</string>
+    <string name="shortcuts_search_chat">Search in this chat</string>
+    <string name="shortcuts_new_chat">Start a chat</string>
+    <string name="shortcuts_settings">Settings</string>
+    <string name="shortcuts_tabs">Chats, Spaces, Search</string>
+    <string name="shortcuts_next_chat">Previous or next chat</string>
+    <string name="shortcuts_next_unread">Previous or next unread chat</string>
+    <string name="shortcuts_results">In search: move through the results, open one</string>
+    <string name="shortcuts_send">Send (Shift+Enter: new line)</string>
+    <string name="shortcuts_edit_last">In an empty message box: edit your last message</string>
+    <string name="shortcuts_escape">Cancel a reply or an edit; go back</string>
+    <string name="shortcuts_paste">Paste files or a picture to send</string>
+    <string name="shortcuts_row_options">A focused chat's options</string>
+    <string name="shortcuts_list">This list</string>
+</resources>

@@ -63,6 +63,15 @@ val appVersion: String = providers.fileContents(rootProject.layout.projectDirect
     .map { checkNotNull(Regex("""versionName = "([^"]+)"""").find(it)) { "no versionName in android/build.gradle.kts" }.groupValues[1] }
     .get()
 
+// macOS refuses an app version whose first number is 0 (jpackage, for the bundle's version), so
+// until 1.0 the Mac app carries 1.0.<versionCode> (going up with every release); the app itself
+// still shows appVersion.
+val macPackageVersion: String = if (!appVersion.startsWith("0.")) appVersion else "1.0." +
+    providers.fileContents(rootProject.layout.projectDirectory.file("android/build.gradle.kts"))
+        .asText
+        .map { checkNotNull(Regex("""versionCode = (\d+)""").find(it)) { "no versionCode in android/build.gradle.kts" }.groupValues[1] }
+        .get()
+
 
 // The app icon (src/main/resources/estuary.svg, also the window's and the tray's) for the installers.
 val desktopIcons = tasks.register<JavaExec>("desktopIcons") {
@@ -97,8 +106,8 @@ compose.desktop {
         jvmArgs += "-Destuary.appVersion=$appVersion"
 
         nativeDistributions {
-            // DMG is left out until macOS is decided (no Mac to test; it also wants MAJOR > 0).
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage)
+            // The DMG is unsigned for now (macOS isn't released yet; CI's macos.yml builds it to try).
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage, TargetFormat.Dmg)
             packageName = "Estuary"
             packageVersion = appVersion
             description = "Matrix and WhatsApp chats in one inbox"
@@ -130,6 +139,9 @@ compose.desktop {
             macOS {
                 iconFile.set(layout.buildDirectory.file("icons/estuary.icns"))
                 bundleID = "chat.estuary.desktop"
+                packageVersion = macPackageVersion
+                dmgPackageVersion = macPackageVersion
+                appCategory = "public.app-category.social-networking"
             }
         }
     }

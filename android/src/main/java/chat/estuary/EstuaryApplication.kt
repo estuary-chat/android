@@ -39,7 +39,6 @@ import coil3.gif.AnimatedImageDecoder
 import chat.estuary.contacts.PhonebookSync
 import chat.estuary.prefs.AppPrefsStore
 import chat.estuary.prefs.SharedPreferencesStore
-import chat.estuary.prefs.CorePrefsSync
 import chat.estuary.privacy.AppLock
 import chat.estuary.core.ChatRef
 import chat.estuary.app.AppRequests
@@ -94,7 +93,7 @@ class EstuaryApplication : Application(), SingletonImageLoader.Factory, AppServi
     override val chatWindows: ChatWindows by lazy { AndroidChatWindows(this) }
 
     /** The Rust core. Its data lives in noBackupFilesDir: E2EE state must never be restored. */
-    override val core: AndroidCoreHolder by lazy { AndroidCoreHolder(this, appScope) }
+    override val core: AndroidCoreHolder by lazy { AndroidCoreHolder(this, appScope) { prefs.prefs } }
 
     val notifier: ChatNotifier by lazy { ChatNotifier(this) }
 
@@ -225,7 +224,6 @@ class EstuaryApplication : Application(), SingletonImageLoader.Factory, AppServi
         })
         followNetworkChatLocks()
         phonebook.start(appScope)
-        CorePrefsSync(core, prefs).start(appScope)
         // Matrix calls others start (rings only while Matrix calls are on).
         CallNotifier.start(this)
         // Alarms don't survive a reboot (or an app update): set the next scheduled message's.

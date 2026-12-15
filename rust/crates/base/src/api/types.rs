@@ -45,6 +45,9 @@ pub struct ChatSummary {
     pub preview: Option<ChatPreview>,
     /// Set while this is an invitation the user hasn't accepted or declined yet.
     pub invite: Option<ChatInvite>,
+    /// A WhatsApp channel the user follows: posts from its admins, read-only (never direct).
+    #[uniffi(default = false)]
+    pub is_channel: bool,
 }
 
 /// A group of chats: a Matrix space (WhatsApp communities may follow).
@@ -255,6 +258,9 @@ pub struct TimelineEvent {
     /// "Forwarded" opens it there.
     #[uniffi(default = None)]
     pub forwarded_from: Option<ForwardOrigin>,
+    /// How many saw it, where the network says (WhatsApp channel posts fetched from the server).
+    #[uniffi(default = None)]
+    pub views: Option<u64>,
 }
 
 /// The original of a forwarded message: its chat (a Matrix room id) and event id.
@@ -1134,6 +1140,10 @@ pub struct MediaUpload {
     /// Event id of the message this replies to.
     #[uniffi(default = None)]
     pub reply_to: Option<String>,
+    /// With `reply_to`: the chat that message is in when it isn't this one, a reply sent
+    /// privately from a group ("Reply privately"), as `send_private_reply` sends text.
+    #[uniffi(default = None)]
+    pub reply_from_chat: Option<String>,
     /// A file forwarded from another chat, to be marked "Forwarded" (WhatsApp shows it
     /// natively; on Matrix only Estuary does).
     #[uniffi(default = false)]
@@ -1220,7 +1230,8 @@ pub struct PollInfo {
     pub answers: Vec<PollAnswer>,
     /// How many answers one person may pick.
     pub max_selections: u32,
-    /// Votes are visible before the poll ends.
+    /// Votes are visible before the poll ends. A Matrix poll that isn't still has its votes
+    /// counted here (each is in the room): the app shows them only when the user asks.
     pub disclosed: bool,
     /// How many people voted.
     pub voters: u32,
@@ -1233,8 +1244,8 @@ pub struct PollInfo {
     #[serde(default)]
     #[uniffi(default = false)]
     pub anonymous: bool,
-    /// The user may add an answer (`ChatTimeline::add_poll_answer`): a WhatsApp poll whose
-    /// creator lets everyone add answers, still open.
+    /// The user may add an answer (`ChatTimeline::add_poll_answer`): a WhatsApp poll, still
+    /// open, whose creator lets everyone add answers or is the user.
     #[serde(default)]
     #[uniffi(default = false)]
     pub can_add_answer: bool,
@@ -1261,7 +1272,8 @@ pub struct PollAnswer {
     pub votes: u32,
     /// The user picked it.
     pub is_own_vote: bool,
-    /// Who picked it (empty while the votes are hidden), for "who voted".
+    /// Who picked it, for "who voted" (also in anonymous and undisclosed polls: the app shows
+    /// them only when the user asks).
     #[serde(default)]
     pub voters: Vec<Reactor>,
     /// Who added this answer after the poll was sent (WhatsApp polls that let everyone add).
@@ -1423,6 +1435,8 @@ pub enum TimelineDiff {
 pub enum ChatKind {
     People,
     Groups,
+    /// WhatsApp channels the user follows.
+    Channels,
 }
 
 /// Which chats an inbox subscription shows. All conditions apply together.
@@ -1754,4 +1768,81 @@ pub struct IncomingReaction {
     /// The message reacted to, for an excerpt (`None` if it isn't known).
     pub body: Option<MessageBody>,
     pub timestamp_ms: u64,
+}
+
+// --- WhatsApp Status and Channels -----------------------------------------------------------------
+
+/// One WhatsApp status update (a story): text on a colour, or a photo or video, kept 24 hours.
+#[derive(Debug, Clone, PartialEq, estuary_ffi::Record)]
+pub struct StatusUpdate {
+    pub account_id: String,
+    /// Who posted it (a WhatsApp user id; the user's own for theirs).
+    pub author_id: String,
+    pub id: String,
+    pub is_own: bool,
+    pub timestamp_ms: u64,
+    /// Text, or a photo or video with its caption, as in messages (load files with `load_media`).
+    pub body: MessageBody,
+    /// A text update's background colour (0xAARRGGBB) and font (WhatsApp's `FontType` numbers, 0–10).
+    pub background_argb: Option<u32>,
+    pub font: Option<i32>,
+    pub seen: bool,
+    /// The user's own: who saw it, latest first.
+    pub viewers: Vec<StatusViewer>,
+}
+
+/// Someone who saw one of the user's status updates.
+#[derive(Debug, Clone, PartialEq, estuary_ffi::Record)]
+pub struct StatusViewer {
+    pub user_id: String,
+    pub name: String,
+    pub avatar_url: Option<String>,
+    pub timestamp_ms: u64,
+    /// Their reaction to it, if they sent one.
+    pub reaction: Option<String>,
+}
+
+/// Someone's status updates of the last 24 hours (oldest first): a circle in the Chats list.
+#[derive(Debug, Clone, PartialEq, estuary_ffi::Record)]
+pub struct StatusAuthor {
+    pub account_id: String,
+    pub user_id: String,
+    pub name: String,
+    pub avatar_url: Option<String>,
+    pub is_own: bool,
+    pub updates: Vec<StatusUpdate>,
+    /// Every update seen (the user's own count as seen).
+    pub all_seen: bool,
+}
+
+/// Who sees the user's status updates, as set in WhatsApp on their phone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, estuary_ffi::Enum)]
+pub enum StatusAudience {
+    /// The phone hasn't said yet: nothing can be posted until it has.
+    Unknown,
+    MyContacts,
+    /// The user's contacts except `count` of them.
+    ContactsExcept { count: u32 },
+    /// Only `count` people.
+    OnlyShareWith { count: u32 },
+    /// Close friends or a custom list, which Estuary can't send to: post those from the phone.
+    Unsupported,
+}
+
+/// A WhatsApp channel, as its link or its chat info shows it.
+#[derive(Debug, Clone, PartialEq, estuary_ffi::Record)]
+pub struct ChannelDetails {
+    pub account_id: String,
+    /// Its id (`…@newsletter`), also the chat's id once followed.
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub followers: u64,
+    pub verified: bool,
+    /// For `load_avatar`.
+    pub avatar_url: Option<String>,
+    /// Its link (`https://whatsapp.com/channel/…`), to share.
+    pub link: Option<String>,
+    pub following: bool,
+    pub muted: bool,
 }

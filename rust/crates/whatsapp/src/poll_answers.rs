@@ -6,7 +6,8 @@
 //! is a `secretEncryptedMessage` of type `POLL_ADD_OPTION` aimed at the poll: a message holding
 //! a `pollAddOptionMessage`, encrypted with the poll's secret like an edit is (the library's
 //! "Poll Add Option" use-case key, no associated data). Receiving one is the library's: it
-//! decrypts it before `convert` sees it.
+//! decrypts it before `convert` sees it, except from the second answer added to a poll on: see
+//! [`open_added_answer`].
 
 use estuary_base::error::CoreError;
 use whatsapp_rust::{
@@ -153,6 +154,54 @@ pub(crate) fn added_answer(
     }))
 }
 
+/// Opens an answer added to poll `poll_id` that whatsapp-rust couldn't, and gives its name.
+///
+/// whatsapp-rust 0.8 keeps the secret inside the first added answer it opens as the poll's own
+/// (right for an edited poll, which is the poll again; an added answer is a message with a secret
+/// of its own), so from the second answer on it opens them with the wrong secret. Here they are
+/// opened with the poll's `secret`, trying each form (LID or phone number) of the poll's creator
+/// (`creators`) with each of the adder's (`adders`), as WhatsApp Web does.
+pub(crate) fn open_added_answer(
+    enc_payload: &[u8],
+    enc_iv: &[u8],
+    secret: &[u8],
+    poll_id: &str,
+    creators: &[Jid],
+    adders: &[Jid],
+) -> Result<String, CoreError> {
+    use whatsapp_rust::wacore::secret_enc_addon::decrypt_addon;
+    for creator in creators {
+        let creator = creator.to_non_ad().to_string();
+        for adder in adders {
+            let adder = adder.to_non_ad().to_string();
+            let context = AddonContext {
+                stanza_id: poll_id,
+                parent_msg_original_sender: &creator,
+                modification_sender: &adder,
+                modification_type: ModificationType::PollAddOption,
+            };
+            let Ok(plain) = decrypt_addon(enc_payload, enc_iv, secret, &context) else {
+                continue;
+            };
+            let inner = wa::Message::decode_from_slice(&plain).map_err(|e| CoreError::Task {
+                reason: format!("cannot read the added answer: {e}"),
+            })?;
+            return inner
+                .poll_add_option_message
+                .as_option()
+                .and_then(|added| added.add_option.as_option())
+                .and_then(|option| option.option_name.clone())
+                .filter(|name| !name.trim().is_empty())
+                .ok_or_else(|| CoreError::Task {
+                    reason: "the added answer has no text".into(),
+                });
+        }
+    }
+    Err(CoreError::Task {
+        reason: "the added answer doesn't open with the poll's key".into(),
+    })
+}
+
 /// The `<meta>` a phone puts on the stanza of an added answer (seen 2026-12-10). whatsapp-rust
 /// labels votes and new polls itself, but not this.
 pub(crate) fn added_answer_meta() -> whatsapp_rust::wacore_binary::Node {
@@ -206,6 +255,25 @@ mod tests {
             added.poll_creation_message_key.as_option().and_then(|k| k.id.as_deref()),
             Some("POLLID")
         );
+    }
+
+    #[test]
+    fn added_answers_open_with_any_form_of_the_ids() {
+        let secret = [9u8; SECRET_SIZE];
+        let group: Jid = "120363000000000000@g.us".parse().unwrap();
+        let creator: Jid = "100000000000001@lid".parse().unwrap();
+        let creator_pn: Jid = "15550001@s.whatsapp.net".parse().unwrap();
+        let adder: Jid = "100000000000002@lid".parse().unwrap();
+        let adder_pn: Jid = "15550002@s.whatsapp.net".parse().unwrap();
+        let message = added_answer(&group, "POLLID", &creator, &adder, false, &secret, "Soup").unwrap();
+        let envelope = message.secret_encrypted_message.as_option().unwrap();
+        let (payload, iv) = (envelope.enc_payload.as_deref().unwrap(), envelope.enc_iv.as_deref().unwrap());
+        // The phone-number forms first, as a poll stored before LIDs would have them.
+        let opened = open_added_answer(payload, iv, &secret, "POLLID", &[creator_pn.clone(), creator.clone()], &[adder_pn.clone(), adder.clone()]);
+        assert_eq!(opened.unwrap(), "Soup");
+        // Another secret (as whatsapp-rust uses after the first added answer) doesn't open it.
+        assert!(open_added_answer(payload, iv, &[1u8; SECRET_SIZE], "POLLID", &[creator], &[adder]).is_err());
+        assert!(open_added_answer(payload, iv, &secret, "POLLID", &[creator_pn], &[adder_pn]).is_err());
     }
 
     #[test]

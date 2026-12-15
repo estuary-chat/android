@@ -22,6 +22,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -62,7 +65,7 @@ fun LoginScreen(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is LoginEvent.OpenBrowser -> if (!platform.openSignInPage(event.url)) viewModel.onBrowserUnavailable()
+                is LoginEvent.OpenBrowser -> if (!platform.openSignInPage(event.url)) viewModel.onBrowserUnavailable(event.url)
                 LoginEvent.SignedIn -> onSignedIn()
             }
         }
@@ -151,6 +154,21 @@ private fun SignInStep(state: LoginUiState, viewModel: LoginViewModel) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.size(12.dp))
                         Text(stringResource(Res.string.login_waiting_for_browser))
+                    }
+                    // No browser could be opened: the link, to open in one by hand.
+                    state.signInUrl?.let { url ->
+                        val platform = LocalApp.current.platform
+                        Text(
+                            stringResource(Res.string.login_no_browser),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SelectionContainer {
+                            Text(url, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        }
+                        FilledTonalButton(onClick = { platform.copyText(url) }) {
+                            Text(stringResource(Res.string.login_copy_link))
+                        }
                     }
                     Row {
                         TextButton(onClick = viewModel::signInWithBrowser) {

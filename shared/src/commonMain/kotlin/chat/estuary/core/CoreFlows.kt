@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -153,6 +154,30 @@ fun EstuaryCore.chatTypingFlow(): Flow<Map<ChatRef, List<String>>> = callbackFlo
     }
     awaitClose { lapse.cancel(); handle.cancel(); handle.close() }
 }.distinctUntilChanged().conflate()
+
+/** Avatars (account id, `avatar_url`) whose picture changed, as they change (see the core's `subscribeAvatarChanges`). */
+fun EstuaryCore.avatarChangesFlow(): Flow<Pair<String, String>> = callbackFlow {
+    val handle = subscribeAvatarChanges(object : AvatarListener {
+        override fun onAvatarChanged(accountId: String, avatar: String) {
+            trySend(accountId to avatar)
+        }
+    })
+    awaitClose { handle.cancel(); handle.close() }
+}
+
+/**
+ * WhatsApp status updates of every account, by author (see the core's `whatsappStatuses`): now,
+ * then again whenever they change.
+ */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+fun EstuaryCore.whatsAppStatusesFlow(): Flow<List<StatusAuthor>> = callbackFlow {
+    val handle = subscribeWhatsappStatuses(object : StatusListener {
+        override fun onStatusesChanged() {
+            trySend(Unit)
+        }
+    })
+    awaitClose { handle.cancel(); handle.close() }
+}.conflate().mapLatest { runCatching { whatsappStatuses() }.getOrDefault(emptyList()) }
 
 /** How long "typing" lasts without being repeated. */
 private const val TYPING_LAPSE_MS = 30_000L

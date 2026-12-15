@@ -7,6 +7,9 @@ import chat.estuary.platform.toast
 import chat.estuary.app.LocalApp
 import chat.estuary.resources.*
 import chat.estuary.ui.common.AppPopup
+import chat.estuary.ui.common.FilterButton
+import chat.estuary.ui.status.StatusStrip
+import chat.estuary.ui.status.rememberStatuses
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emitAll
@@ -97,6 +100,14 @@ import chat.estuary.ui.common.InitialsAvatar
 import chat.estuary.ui.home.AccountFilterChip
 import chat.estuary.ui.common.LoadMoreEffect
 import chat.estuary.ui.common.NetworkBadge
+import chat.estuary.ui.common.AccountBadge
+import chat.estuary.ui.common.accountName
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import chat.estuary.ui.common.networkName
 import chat.estuary.ui.theme.EstuaryTheme
 import chat.estuary.core.CoreException
@@ -134,6 +145,9 @@ fun ChatsTab(
     onSelectList: (ChatList?) -> Unit = {},
     /** Read the chat lists again. */
     onRefreshLists: () -> Unit = {},
+    /** WhatsApp status updates: someone's (account id, author id), and posting one (account id). */
+    onOpenStatus: (accountId: String, authorId: String) -> Unit = { _, _ -> },
+    onPostStatus: (accountId: String) -> Unit = {},
 ) {
     val filteredAccount = state.accounts.firstOrNull { it.id == state.account }
     // Lists change with the chats in them (here or on the phone), and when edited here.
@@ -148,6 +162,13 @@ fun ChatsTab(
     listOptionsFor?.let { list -> ListOptionsSheet(list, onDismiss = { listOptionsFor = null }) }
     val app = LocalApp.current
     val appPrefs by app.prefs.prefs.collectAsState()
+    // Channels are a filter only while they're shown at all (Preferences â€º WhatsApp Channels).
+    val shownFilters = remember(appPrefs.whatsAppChannels) {
+        ChatFilter.entries.filter { it != ChatFilter.Channels || appPrefs.whatsAppChannels }
+    }
+    LaunchedEffect(appPrefs.whatsAppChannels) {
+        if (!appPrefs.whatsAppChannels && ChatFilter.Channels in state.filters) onToggleFilter(ChatFilter.Channels)
+    }
     // Chats with a call going on (Matrix calls on): from the rooms' state, no server requests.
     val activeCalls by remember(appPrefs.matrixCalls) {
         if (appPrefs.matrixCalls) {
@@ -205,7 +226,25 @@ fun ChatsTab(
                     )
                 },
                 actions = {
-                    AccountButton(filteredAccount ?: state.accounts.firstOrNull(), onOpenSettings, Modifier.padding(end = 12.dp))
+                    if (desktop) {
+                        // The desktop: the filters behind a button at the right, not a row of chips
+                        // (and Settings is on the rail).
+                        FilterMenu(
+                            state.filters,
+                            onToggleFilter,
+                            onClearFilters,
+                            filteredAccount,
+                            onClearAccount,
+                            lists = state.lists,
+                            selectedList = state.list,
+                            onSelectList = onSelectList,
+                            onListOptions = { listOptionsFor = it },
+                            modifier = Modifier.padding(end = 8.dp),
+                            filters = shownFilters,
+                        )
+                    } else {
+                        AccountButton(filteredAccount ?: state.accounts.firstOrNull(), onOpenSettings, Modifier.padding(end = 12.dp))
+                    }
                 },
                 scrollBehavior = scrollBehavior,
             )
@@ -217,17 +256,20 @@ fun ChatsTab(
                 showAccount = state.accounts.size > 1,
                 onRelink = onRelinkWhatsApp,
             )
-            FilterRow(
-                state.filters,
-                onToggleFilter,
-                onClearFilters,
-                filteredAccount,
-                onClearAccount,
-                lists = state.lists,
-                selectedList = state.list,
-                onSelectList = onSelectList,
-                onListOptions = { listOptionsFor = it },
-            )
+            if (!desktop) {
+                FilterRow(
+                    state.filters,
+                    onToggleFilter,
+                    onClearFilters,
+                    filteredAccount,
+                    onClearAccount,
+                    lists = state.lists,
+                    selectedList = state.list,
+                    onSelectList = onSelectList,
+                    onListOptions = { listOptionsFor = it },
+                    filters = shownFilters,
+                )
+            }
             val chats = state.chats
             when {
                 chats == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -298,6 +340,20 @@ fun ChatsTab(
                         ),
                         modifier = Modifier.fillMaxSize(),
                     ) {
+                        // WhatsApp status updates on top (Preferences â€º WhatsApp Status), in the
+                        // full list (or one WhatsApp account's).
+                        val statusAccount = (filteredAccount ?: state.accounts.firstOrNull { it.network == NetworkKind.WHATS_APP })
+                            ?.takeIf { it.network == NetworkKind.WHATS_APP }
+                        if (statusAccount != null && state.filters.isEmpty() && state.list == null && appPrefs.whatsAppStatus) {
+                            item(key = "status:strip", contentType = "status") {
+                                val authors = rememberStatuses(enabled = true)
+                                StatusStrip(
+                                    authors = if (filteredAccount == null) authors else authors.filter { it.accountId == filteredAccount.id },
+                                    onOpen = { onOpenStatus(it.accountId, it.userId) },
+                                    onPost = { onPostStatus(statusAccount.id) },
+                                )
+                            }
+                        }
                         if (invites.isNotEmpty()) {
                             item(key = "header:invites") { SectionHeader(stringResource(Res.string.invites_header)) }
                             items(invites, key = { "invite:${it.chat.accountId}:${it.chat.id}" }) { chat ->
@@ -415,8 +471,10 @@ private fun FilterRow(
     selectedList: ChatList? = null,
     onSelectList: (ChatList?) -> Unit = {},
     onListOptions: (ChatList) -> Unit = {},
+    /** The filters to offer (Channels only with WhatsApp Channels on). */
+    filters: List<ChatFilter> = ChatFilter.entries,
 ) {
-    val available = ChatFilter.entries.filter {
+    val available = filters.filter {
         it !in selected && selected.none { s -> s.excludes(it) } &&
             // One account is one network already.
             !(account != null && (it == ChatFilter.Matrix || it == ChatFilter.WhatsApp))
@@ -465,10 +523,108 @@ private fun FilterRow(
             )
         }
         items(
-            lists.filterNot { it.accountId == selectedList?.accountId && it.id == selectedList?.id },
+            lists.filterNot { it.accountId == selectedList?.accountId && it.id == selectedList.id },
             key = { "list:${it.accountId}/${it.id}" },
         ) { list ->
             ListChip(list, false, { onSelectList(list) }, {}, Modifier.animateItem())
+        }
+    }
+}
+
+/**
+ * The desktop's chat filters: a [FilterButton] at the right of the title bar (marked while any
+ * are on) instead of the chip row. Filters tick on and off and the menu stays open for more; a
+ * list or "All chats" closes it.
+ */
+@Composable
+private fun FilterMenu(
+    selected: List<ChatFilter>,
+    onToggle: (ChatFilter) -> Unit,
+    onClear: () -> Unit,
+    account: Account?,
+    onClearAccount: () -> Unit,
+    lists: List<ChatList>,
+    selectedList: ChatList?,
+    onSelectList: (ChatList?) -> Unit,
+    onListOptions: (ChatList) -> Unit,
+    modifier: Modifier = Modifier,
+    /** The filters to offer (Channels only with WhatsApp Channels on). */
+    filters: List<ChatFilter> = ChatFilter.entries,
+) {
+    var open by remember { mutableStateOf(false) }
+    val shown = buildList {
+        account?.let { add(accountName(it)) }
+        selectedList?.let { add(it.name) }
+        selected.forEach { add(filterLabel(it)) }
+    }
+    val allChats = stringResource(Res.string.filter_all_chats)
+    Box(modifier) {
+        FilterButton(active = shown, onClick = { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val tick: @Composable (Boolean) -> Unit = { on ->
+                if (on) Icon(Icons.Default.Check, null) else Spacer(Modifier.size(24.dp))
+            }
+            DropdownMenuItem(
+                text = { Text(allChats) },
+                leadingIcon = { tick(shown.isEmpty()) },
+                onClick = {
+                    open = false
+                    onClear()
+                    if (account != null) onClearAccount()
+                },
+            )
+            if (account != null) {
+                DropdownMenuItem(
+                    text = { Text(accountName(account), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { AccountBadge(account, Modifier.size(24.dp)) },
+                    trailingIcon = { Icon(Icons.Default.Close, stringResource(Res.string.filter_all_accounts)) },
+                    onClick = {
+                        open = false
+                        onClearAccount()
+                    },
+                )
+            }
+            HorizontalDivider()
+            // One account is one network already.
+            filters.filterNot { account != null && (it == ChatFilter.Matrix || it == ChatFilter.WhatsApp) }.forEach { filter ->
+                val on = filter in selected
+                DropdownMenuItem(
+                    text = { Text(filterLabel(filter)) },
+                    leadingIcon = { tick(on) },
+                    trailingIcon = when (filter) {
+                        ChatFilter.Matrix -> { { NetworkBadge(NetworkKind.MATRIX, Modifier.size(18.dp)) } }
+                        ChatFilter.WhatsApp -> { { NetworkBadge(NetworkKind.WHATS_APP, Modifier.size(18.dp)) } }
+                        else -> null
+                    },
+                    // Filters that can't go with one already on (People and Rooms, say) wait.
+                    enabled = on || selected.none { it.excludes(filter) },
+                    onClick = { onToggle(filter) },
+                )
+            }
+            if (lists.isNotEmpty()) {
+                HorizontalDivider()
+                lists.forEach { list ->
+                    val on = list.accountId == selectedList?.accountId && list.id == selectedList.id
+                    DropdownMenuItem(
+                        text = { Text(list.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { tick(on) },
+                        trailingIcon = if (on) {
+                            {
+                                IconButton(onClick = {
+                                    open = false
+                                    onListOptions(list)
+                                }) { Icon(Icons.Default.MoreVert, stringResource(Res.string.lists_options)) }
+                            }
+                        } else {
+                            null
+                        },
+                        onClick = {
+                            open = false
+                            onSelectList(if (on) null else list)
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -483,6 +639,7 @@ private fun filterLabel(filter: ChatFilter): String = when (filter) {
     ChatFilter.Invites -> stringResource(Res.string.filter_invites)
     ChatFilter.Matrix -> networkName(NetworkKind.MATRIX)
     ChatFilter.WhatsApp -> networkName(NetworkKind.WHATS_APP)
+    ChatFilter.Channels -> stringResource(Res.string.filter_channels)
 }
 
 /** Long-press options of a chat: favourite, low priority, mute, lock and grouping its space. */
@@ -496,7 +653,7 @@ fun ChatOptionsSheet(
     /** The space or community the chat is in, which can be grouped. */
     space: SpaceSummary? = null,
 ) {
-    AppPopup(onDismissRequest = onDismiss) {
+    AppPopup(onDismissRequest = onDismiss, scrollable = true) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

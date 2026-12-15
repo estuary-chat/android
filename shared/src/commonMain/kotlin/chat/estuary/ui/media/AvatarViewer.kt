@@ -47,9 +47,11 @@ fun AvatarViewer(accountId: String, avatarUrl: String, name: String, small: Stri
     val platform = LocalApp.current.platform
     val app = LocalApp.current
     var loading by remember { mutableStateOf(true) }
+    // Fetched anew each time it's opened (the small one too): avatars of it then show it as it
+    // is now.
     val full by produceState<String?>(null, accountId, avatarUrl) {
         value = try {
-            app.core.get().loadFullAvatar(accountId, avatarUrl)
+            app.core.get().loadFullAvatar(accountId, avatarUrl).also { avatarRefreshed(accountId, avatarUrl) }
         } catch (_: CoreException) {
             null
         }

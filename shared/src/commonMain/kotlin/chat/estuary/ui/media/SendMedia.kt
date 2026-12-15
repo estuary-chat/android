@@ -45,6 +45,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import chat.estuary.ui.timeline.sendOnEnter
+import chat.estuary.ui.timeline.suggestionKeys
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -66,6 +76,8 @@ import chat.estuary.core.CoreException
 import chat.estuary.core.Member
 import chat.estuary.core.Mention
 import chat.estuary.ui.timeline.MentionSuggestions
+import chat.estuary.ui.timeline.ReplyTarget
+import chat.estuary.ui.timeline.replying
 import chat.estuary.ui.timeline.everyoneMention
 import chat.estuary.ui.timeline.mentionQuery
 import chat.estuary.core.MediaKind
@@ -130,6 +142,14 @@ fun SendMediaDialog(
     var hd by remember { mutableStateOf(prefs.current.sendHd) }
     var editing by remember { mutableStateOf<Pair<Draft, ImageBitmap>?>(null) }
     val current = drafts.getOrNull(pager.currentPage)
+    // The caption works like the composer: Enter sends (Settings › Preferences), ↑/↓ and Enter
+    // pick a suggestion, and with a keyboard (the desktop) it has the focus from the start.
+    val enterSends = prefs.current.enterSends
+    val send = { onSend(drafts.toList(), hd) }
+    var picks by remember { mutableStateOf<List<() -> Unit>>(emptyList()) }
+    var highlighted by remember { mutableIntStateOf(0) }
+    val captionFocus = remember { FocusRequester() }
+    val focusCaption = LocalApp.current.platform.mouseAndKeyboard
 
     FullScreenDialog(onDismissRequest = onDismiss, systemBarsShown = true) {
         Column(
@@ -174,7 +194,10 @@ fun SendMediaDialog(
                 }
             }
             if (mentionsIn != null && current != null) {
-                CaptionMentionSuggestions(current, mentionsIn)
+                CaptionMentionSuggestions(current, mentionsIn, highlighted) { rows ->
+                    picks = rows
+                    highlighted = 0
+                }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -185,6 +208,11 @@ fun SendMediaDialog(
                     onValueChange = { current?.caption = it },
                     placeholder = { Text(stringResource(Res.string.media_caption)) },
                     maxLines = 4,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = if (enterSends) ImeAction.Send else ImeAction.Default,
+                    ),
+                    keyboardActions = KeyboardActions(onSend = { send() }),
                     shape = RoundedCornerShape(24.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
@@ -195,8 +223,17 @@ fun SendMediaDialog(
                         unfocusedPlaceholderColor = Color.White.copy(alpha = 0.6f),
                         cursorColor = Color.White,
                     ),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(captionFocus)
+                        .suggestionKeys(
+                            count = picks.size,
+                            onMove = { step -> highlighted = (highlighted + step).mod(picks.size) },
+                            onPick = { picks.getOrNull(highlighted)?.invoke() },
+                        )
+                        .sendOnEnter(enterSends, onNewLine = null, onSend = send),
                 )
+                if (focusCaption) LaunchedEffect(Unit) { runCatching { captionFocus.requestFocus() } }
                 if (drafts.any { it.isImage || it.isVideo }) {
                     FilterChip(
                         selected = hd,
@@ -206,7 +243,7 @@ fun SendMediaDialog(
                     )
                 }
                 FilledIconButton(
-                    onClick = { onSend(drafts.toList(), hd) },
+                    onClick = send,
                     modifier = Modifier.padding(start = 8.dp).size(52.dp),
                 ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(Res.string.composer_send)) }
             }
@@ -279,7 +316,13 @@ private fun DraftPreview(draft: Draft, small: Boolean = false) {
 
 /** People (and everyone) matching the "@…" being typed in [draft]'s caption, above it. */
 @Composable
-private fun CaptionMentionSuggestions(draft: Draft, mentionsIn: CaptionMentions) {
+private fun CaptionMentionSuggestions(
+    draft: Draft,
+    mentionsIn: CaptionMentions,
+    highlighted: Int,
+    /** The rows' picks in their order (everyone, then people), for the keyboard. */
+    onPicks: (List<() -> Unit>) -> Unit,
+) {
     val query = mentionQuery(draft.caption)
     var members by remember(draft) { mutableStateOf<List<Member>>(emptyList()) }
     LaunchedEffect(query, draft) {
@@ -294,19 +337,28 @@ private fun CaptionMentionSuggestions(draft: Draft, mentionsIn: CaptionMentions)
             }
         }
     }
-    if (query == null) return
     fun pick(mention: Mention) {
         draft.caption = draft.caption.substring(0, draft.caption.lastIndexOf('@')) + mention.text + " "
         draft.mentions += mention
         members = emptyList()
     }
+    val everyone = query?.let { everyoneMention(it, mentionsIn.whatsApp, mentionsIn.isDirect) }
+    val rows = if (query == null) {
+        emptyList()
+    } else {
+        listOfNotNull(everyone?.let { { pick(it) } }) + members.map { member -> { pick(Mention(member.userId, "@" + member.name)) } }
+    }
+    val currentPicks by rememberUpdatedState(rows)
+    LaunchedEffect(rows.size, query, members) { onPicks(currentPicks) }
+    if (query == null) return
     Box(Modifier.padding(horizontal = 12.dp)) {
         MentionSuggestions(
             members = members,
             accountId = mentionsIn.accountId,
             onPick = { member -> pick(Mention(member.userId, "@" + member.name)) },
-            everyone = everyoneMention(query, mentionsIn.whatsApp, mentionsIn.isDirect),
+            everyone = everyone,
             onPickEveryone = ::pick,
+            highlighted = highlighted.takeIf { rows.isNotEmpty() },
         )
     }
 }
@@ -315,7 +367,7 @@ private fun CaptionMentionSuggestions(draft: Draft, mentionsIn: CaptionMentions)
  * Prepares (compresses) and sends [drafts] one by one in the app's scope, so it carries on if
  * the chat is closed. Problems show as a toast.
  */
-fun sendDrafts(app: AppServices, chat: ChatRef, drafts: List<Draft>, hd: Boolean, replyTo: String?) {
+fun sendDrafts(app: AppServices, chat: ChatRef, drafts: List<Draft>, hd: Boolean, reply: ReplyTarget?) {
     app.appScope.launch {
         val timeline = try {
             app.core.get().openTimeline(chat)
@@ -327,8 +379,9 @@ fun sendDrafts(app: AppServices, chat: ChatRef, drafts: List<Draft>, hd: Boolean
             drafts.forEachIndexed { i, draft ->
                 // WhatsApp shows GIFs only as videos marked to play like GIFs.
                 if (chat.network == NetworkKind.WHATS_APP && draft.mime == "image/gif" && draft.edited == null) {
-                    val gif = app.mediaTools.gifAsVideo(draft.uri, draft.caption.takeIf { it.isNotBlank() }, replyTo.takeIf { i == 0 })
+                    val gif = app.mediaTools.gifAsVideo(draft.uri, draft.caption.takeIf { it.isNotBlank() }, null)
                         ?.copy(captionMentions = draft.captionMentions())
+                        ?.replying(reply.takeIf { i == 0 })
                     if (gif != null) {
                         try {
                             app.core.get().sendGif(chat, gif)
@@ -340,8 +393,9 @@ fun sendDrafts(app: AppServices, chat: ChatRef, drafts: List<Draft>, hd: Boolean
                     // Couldn't convert it: it goes as a picture (only its first frame shows).
                 }
                 val upload = try {
-                    app.mediaTools.prepare(draft.uri, draft.caption.takeIf { it.isNotBlank() }, hd, draft.edited, replyTo.takeIf { i == 0 })
+                    app.mediaTools.prepare(draft.uri, draft.caption.takeIf { it.isNotBlank() }, hd, draft.edited, null)
                         .copy(captionMentions = draft.captionMentions())
+                        .replying(reply.takeIf { i == 0 })
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -365,11 +419,11 @@ fun sendDrafts(app: AppServices, chat: ChatRef, drafts: List<Draft>, hd: Boolean
  * stickers as WebP stickers and GIFs as videos that play like GIFs (as pictures if converting
  * one fails).
  */
-fun sendKeyboardContent(app: AppServices, chat: ChatRef, uri: String, replyTo: String?) {
+fun sendKeyboardContent(app: AppServices, chat: ChatRef, uri: String, reply: ReplyTarget?) {
     app.appScope.launch {
         val mime = app.mediaTools.mimeType(uri) ?: "image/png"
         if (chat.network == NetworkKind.WHATS_APP && mime == "image/gif") {
-            val gif = app.mediaTools.gifAsVideo(uri, null, replyTo)
+            val gif = app.mediaTools.gifAsVideo(uri, null, null)?.replying(reply)
             if (gif != null) {
                 try {
                     app.core.get().sendGif(chat, gif)
@@ -381,10 +435,10 @@ fun sendKeyboardContent(app: AppServices, chat: ChatRef, uri: String, replyTo: S
         }
         val upload = try {
             when {
-                mime == "image/gif" -> app.mediaTools.prepareOriginal(uri, mime, MediaKind.IMAGE, replyTo)
-                chat.network == NetworkKind.WHATS_APP -> app.mediaTools.prepareWhatsAppSticker(uri, replyTo)
-                else -> app.mediaTools.prepareOriginal(uri, mime, MediaKind.IMAGE, replyTo)
-            }
+                mime == "image/gif" -> app.mediaTools.prepareOriginal(uri, mime, MediaKind.IMAGE, null)
+                chat.network == NetworkKind.WHATS_APP -> app.mediaTools.prepareWhatsAppSticker(uri, null)
+                else -> app.mediaTools.prepareOriginal(uri, mime, MediaKind.IMAGE, null)
+            }.replying(reply)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -405,7 +459,7 @@ fun sendKeyboardContent(app: AppServices, chat: ChatRef, uri: String, replyTo: S
 }
 
 /** Sends a recorded voice note. */
-fun sendVoice(app: AppServices, chat: ChatRef, recording: Recording, replyTo: String?) {
+fun sendVoice(app: AppServices, chat: ChatRef, recording: Recording, reply: ReplyTarget?) {
     app.appScope.launch {
         try {
             val timeline = app.core.get().openTimeline(chat)
@@ -420,8 +474,7 @@ fun sendVoice(app: AppServices, chat: ChatRef, recording: Recording, replyTo: St
                         durationMs = recording.durationMs.toULong(),
                         isVoice = true,
                         waveform = recording.waveform,
-                        replyTo = replyTo,
-                    ),
+                    ).replying(reply),
                 )
             } finally {
                 timeline.close()

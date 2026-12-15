@@ -97,8 +97,10 @@ class AndroidPlatform(private val app: Application, private val scope: Coroutine
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uriFor(path), mimeType ?: "application/octet-stream")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // Not through a chooser: Android's own picker asks "Just once" or "Always" (or opens the
+        // app chosen with Always, or the only one).
         try {
-            startOverApp(Intent.createChooser(intent, null))
+            startOverApp(intent)
         } catch (_: ActivityNotFoundException) {
             toast(Res.string.media_no_app)
         }
@@ -184,7 +186,7 @@ class AndroidPlatform(private val app: Application, private val scope: Coroutine
     /** A content URI other apps may read for one of the app's files (see the FileProvider paths). */
     private fun uriFor(path: String): Uri = FileProvider.getUriForFile(app, "${app.packageName}.files", File(path))
 
-    override fun openSignInPage(url: String): Boolean = try {
+    override suspend fun openSignInPage(url: String): Boolean = try {
         val context: Context = resumed.get() ?: return false
         androidx.browser.customtabs.CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
         true

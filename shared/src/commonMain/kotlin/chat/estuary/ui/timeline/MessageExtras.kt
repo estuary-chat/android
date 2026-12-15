@@ -451,6 +451,8 @@ fun SelectionBar(
     /** All selected messages are starred: the star button unstars them. */
     allStarred: Boolean = false,
     onStar: (() -> Unit)? = null,
+    /** Saves the selected photos, videos and files (an album, say) to the device. */
+    onSave: (() -> Unit)? = null,
 ) {
     var choosing by remember { mutableStateOf(false) }
     if (choosing) {
@@ -491,6 +493,9 @@ fun SelectionBar(
             )
             IconButton(onClick = onCopy) { Icon(painterResource(Res.drawable.ic_copy), stringResource(Res.string.message_copy)) }
             IconButton(onClick = onForward) { Icon(painterResource(Res.drawable.ic_forward), stringResource(Res.string.message_forward)) }
+            if (onSave != null) {
+                IconButton(onClick = onSave) { Icon(painterResource(Res.drawable.ic_download), stringResource(Res.string.media_save_all)) }
+            }
             if (onStar != null) {
                 IconButton(onClick = onStar) {
                     Icon(Icons.Default.Star, stringResource(if (allStarred) Res.string.message_unstar else Res.string.message_star))

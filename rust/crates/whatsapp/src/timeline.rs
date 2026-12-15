@@ -41,6 +41,8 @@ pub(crate) struct WhatsAppTimeline {
     store: MessageStore,
     chat: String,
     is_group: bool,
+    /// A WhatsApp channel: posts with WhatsApp's counts, older ones fetched from its server.
+    is_channel: bool,
     window: Arc<Mutex<Window>>,
     /// Bumped when the window grows, so subscribers rebuild.
     reload: watch::Sender<u64>,
@@ -108,6 +110,7 @@ impl WhatsAppTimeline {
             store,
             chat: chat.to_owned(),
             is_group,
+            is_channel: super::channels::is_channel(chat),
             window: Arc::default(),
             reload: watch::channel(0).0,
         }))
@@ -150,6 +153,15 @@ impl NetworkTimeline for WhatsAppTimeline {
             self.is_group,
         );
         let mut reload = self.reload.subscribe();
+        let is_channel = self.is_channel;
+        // An open channel: its newest posts are fetched and its counts kept live.
+        let live = if is_channel {
+            self.network
+                .upgrade()
+                .map(|network| network.follow_open_channel(&self.chat))
+        } else {
+            None
+        };
         let own = match self.network.upgrade() {
             Some(network) => network.own_id().await.ok(),
             None => None,
@@ -222,6 +234,11 @@ impl NetworkTimeline for WhatsAppTimeline {
                         count_votes(&mut new_items, &votes, own.as_deref());
                         mark_own_answers(&mut new_items, own.as_deref());
                         mark_mentions_you(&mut new_items, &rows, &own_users);
+                        if is_channel {
+                            let ids = rows.iter().map(|r| r.id.clone()).collect();
+                            let counts = store.post_counts(&chat, ids).await.unwrap_or_default();
+                            super::channels::apply_counts(&mut new_items, &counts);
+                        }
                         let diffs = if first {
                             vec![TimelineDiff::Reset {
                                 items: new_items.clone(),
@@ -254,9 +271,9 @@ impl NetworkTimeline for WhatsAppTimeline {
                 }
             }
         });
-        // The stream owns the task: dropping it (the UI closed the chat) stops the task.
-        futures_util::stream::unfold((rx, task), |(mut rx, task)| async move {
-            rx.recv().await.map(|diffs| (diffs, (rx, task)))
+        // The stream owns the tasks: dropping it (the UI closed the chat) stops them.
+        futures_util::stream::unfold((rx, task, live), |(mut rx, task, live)| async move {
+            rx.recv().await.map(|diffs| (diffs, (rx, task, live)))
         })
         .boxed()
     }
@@ -276,7 +293,19 @@ impl NetworkTimeline for WhatsAppTimeline {
             .store
             .page(&self.chat, Some(start), usize::from(count))
             .await?;
-        if rows.is_empty() && !more {
+        if rows.is_empty() && !more && self.is_channel {
+            // Everything stored is shown: a channel's server has older posts.
+            let network = self.network()?;
+            let before = self.store.oldest_server_id(&self.chat).await?;
+            if network.fetch_posts(&self.chat, before).await? > 0 {
+                (rows, more) = self
+                    .store
+                    .page(&self.chat, Some(start), usize::from(count))
+                    .await?;
+                // There may be more on the server.
+                more |= !rows.is_empty();
+            }
+        } else if rows.is_empty() && !more {
             // Everything stored is shown: ask the phone for older messages and wait for them.
             if let Some((older, more_older)) = self.history_from_phone(start, count).await {
                 rows = older;
@@ -714,6 +743,22 @@ fn count_votes(items: &mut [TimelineItem], votes: &[PollVoteRow], own: Option<&s
     }
 }
 
+/// The user may add answers to their own poll (not a quiz) even when others may not, as on
+/// WhatsApp.
+fn creator_may_add(mut body: MessageBody, own: bool) -> MessageBody {
+    if own
+        && let MessageBody::Poll {
+            poll: Some(poll), ..
+        } = &mut body
+        && !poll.ended
+        && !poll.is_quiz
+        && poll.answers.len() < super::convert::MAX_POLL_ANSWERS
+    {
+        poll.can_add_answer = true;
+    }
+    body
+}
+
 /// Marks the user's own answer to each event in `items`.
 fn mark_own_answers(items: &mut [TimelineItem], own: Option<&str>) {
     let Some(own) = own else {
@@ -817,6 +862,8 @@ fn event(
         row.sender_name.clone()
     };
     TimelineEvent {
+        // Channel posts get theirs from `channels::apply_counts`.
+        views: None,
         is_forwarded: row.forwarded > 0,
         // Set by `mark_mentions_you`, which knows the user's ids.
         mentions_you: false,
@@ -837,7 +884,10 @@ fn event(
                 change: super::call_log::state_change(&row.body).unwrap_or(StateChange::Call),
             },
             body => EventContent::Message {
-                body: mentions::shown_body(body, Some((chat, &row.id)), names),
+                body: creator_may_add(
+                    mentions::shown_body(body, Some((chat, &row.id)), names),
+                    row.from_me,
+                ),
             },
         },
         is_edited: row.edited,

@@ -256,6 +256,13 @@ pub(crate) enum Incoming {
     },
     /// The sender added answer `option` to poll `poll` (polls can let voters add answers).
     PollOption { poll: String, option: String },
+    /// The sender added an answer to poll `poll` that whatsapp-rust couldn't open (encrypted
+    /// with the poll's secret): see `poll_answers::open_added_answer`.
+    SealedPollOption {
+        poll: String,
+        enc_payload: Vec<u8>,
+        enc_iv: Vec<u8>,
+    },
     /// The sender answered event `event` (encrypted with the event's secret).
     EventResponse {
         event: String,
@@ -363,6 +370,22 @@ pub(crate) fn incoming(message: &wa::Message) -> Incoming {
         return match (poll, option) {
             (Some(poll), Some(option)) => Incoming::PollOption { poll, option },
             _ => Incoming::Ignore,
+        };
+    }
+    // One it couldn't open comes as it was sent.
+    if let Some(sealed) = base.secret_encrypted_message.as_option()
+        && sealed.secret_enc_type
+            == Some(wa::message::secret_encrypted_message::SecretEncType::PollAddOption)
+        && let Some(poll) = sealed
+            .target_message_key
+            .as_option()
+            .and_then(|key| key.id.clone())
+            .filter(|id| !id.is_empty())
+    {
+        return Incoming::SealedPollOption {
+            poll,
+            enc_payload: sealed.enc_payload.clone().unwrap_or_default(),
+            enc_iv: sealed.enc_iv.clone().unwrap_or_default(),
         };
     }
     if let Some(reaction) = base.reaction_message.as_option()
@@ -1331,6 +1354,11 @@ mod tests {
                 option: "Marseille".into()
             }
         );
+        // One whatsapp-rust couldn't open.
+        let group: whatsapp_rust::Jid = "120363000000000000@g.us".parse().unwrap();
+        let creator: whatsapp_rust::Jid = "15550001@s.whatsapp.net".parse().unwrap();
+        let sealed = super::super::poll_answers::added_answer(&group, "P", &creator, &creator, true, &[3; 32], "Lyon").unwrap();
+        assert!(matches!(incoming(&sealed), Incoming::SealedPollOption { poll, .. } if poll == "P"));
     }
 
     #[test]

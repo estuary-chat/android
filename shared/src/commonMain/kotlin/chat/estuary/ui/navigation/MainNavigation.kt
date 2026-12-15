@@ -1,6 +1,9 @@
 package chat.estuary.ui.navigation
 
 import chat.estuary.ui.common.Shortcut
+import chat.estuary.ui.common.ShortcutsSheet
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import chat.estuary.platform.rememberChangingConfiguration
 import chat.estuary.app.LocalApp
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -83,6 +86,8 @@ import chat.estuary.ui.settings.AboutScreen
 import chat.estuary.ui.settings.PreferencesScreen
 import chat.estuary.ui.settings.LicensesScreen
 import chat.estuary.ui.share.ShareScreen
+import chat.estuary.ui.status.StatusComposerScreen
+import chat.estuary.ui.status.StatusViewerScreen
 import chat.estuary.ui.share.deliverToChat
 import chat.estuary.ui.timeline.EventsScreen
 import chat.estuary.ui.settings.PacksScreen
@@ -149,6 +154,12 @@ sealed interface Route {
     data class ChatStorage(val accountId: String, val chatId: String?, val title: String) : Route
 
     data object Licenses : Route
+
+    /** WhatsApp status updates full screen, from [authorId]'s (of account [accountId]) on. */
+    data class StatusViewer(val accountId: String, val authorId: String) : Route
+
+    /** Posting a WhatsApp status update from account [accountId]. */
+    data class StatusComposer(val accountId: String) : Route
     data class Chat(val chat: ChatRef, val name: String, val isDirect: Boolean) : Route
     data class Thread(val chat: ChatRef, val name: String, val rootEventId: String) : Route
     data class ChatInfo(val chat: ChatRef) : Route
@@ -255,16 +266,19 @@ fun MainNavigation(modifier: Modifier = Modifier) {
         }
     }
 
-    // Keyboard shortcuts (desktop) for screens of their own.
+    // Keyboard shortcuts (desktop) for screens of their own, and the list of them all.
+    var shortcutsShown by remember { mutableStateOf(false) }
     LaunchedEffect(nav) {
         app.shortcuts.collect { shortcut ->
             when (shortcut) {
                 Shortcut.NewChat -> nav.push(Route.NewChat)
                 Shortcut.Settings -> if (nav.backStack.lastOrNull() != Route.Settings) nav.push(Route.Settings)
+                Shortcut.ShowShortcuts -> shortcutsShown = true
                 else -> Unit
             }
         }
     }
+    if (shortcutsShown) ShortcutsSheet(onDismiss = { shortcutsShown = false })
     // Chats opened from notifications and conversation shortcuts.
     LaunchedEffect(nav) {
         app.openChatRequests.filterNotNull().collect { target ->
@@ -351,7 +365,15 @@ fun MainNavigation(modifier: Modifier = Modifier) {
                     onScanQr = { nav.push(Route.ScanQr) },
                     onRoomDirectory = { nav.push(Route.RoomDirectory) },
                     onOpenChatInfo = nav::openChatInfo,
+                    onOpenStatus = { accountId, authorId -> nav.push(Route.StatusViewer(accountId, authorId)) },
+                    onPostStatus = { nav.push(Route.StatusComposer(it)) },
                 )
+            }
+            entry<Route.StatusViewer>(metadata = pane) { route ->
+                StatusViewerScreen(route.accountId, route.authorId, onBack = nav::pop)
+            }
+            entry<Route.StatusComposer>(metadata = pane) { route ->
+                StatusComposerScreen(route.accountId, onBack = nav::pop)
             }
             entry<Route.Space>(
                 metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoChatSelected() }),

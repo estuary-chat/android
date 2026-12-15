@@ -83,16 +83,18 @@ fun ForwardedLabel(modifier: Modifier = Modifier) {
 
 /**
  * With [enabled] ("Enter sends"), a hardware keyboard's Enter calls [onSend] and Shift+Enter
- * starts a new line ([onNewLine]). Soft keyboards show a Send key instead (`ImeAction.Send`).
+ * starts a new line: [onNewLine], or (null) the text field's own. Soft keyboards show a Send key
+ * instead (`ImeAction.Send`).
  */
-fun Modifier.sendOnEnter(enabled: Boolean, onNewLine: () -> Unit, onSend: () -> Unit): Modifier =
+fun Modifier.sendOnEnter(enabled: Boolean, onNewLine: (() -> Unit)?, onSend: () -> Unit): Modifier =
     if (!enabled) {
         this
     } else {
         onPreviewKeyEvent { event ->
             if (event.key != Key.Enter && event.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+            if (event.isShiftPressed && onNewLine == null) return@onPreviewKeyEvent false
             if (event.type == KeyEventType.KeyDown) {
-                if (event.isShiftPressed) onNewLine() else onSend()
+                if (event.isShiftPressed) onNewLine?.invoke() else onSend()
             }
             true
         }

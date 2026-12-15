@@ -1,6 +1,8 @@
 package chat.estuary.ui.chatinfo
 
 import chat.estuary.platform.rememberMediaPicker
+import chat.estuary.ui.channels.ChannelInfoScreen
+import chat.estuary.ui.channels.isWhatsAppChannel
 import chat.estuary.notifications.ChatWindowResult
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -123,6 +125,11 @@ fun chatInfoViewModel(chat: ChatRef) = coreViewModel(key = "chatinfo:${chat.acco
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatInfoScreen(chat: ChatRef, nav: ChatInfoNavigation, modifier: Modifier = Modifier) {
+    // A WhatsApp channel has an info of its own (no members, settings or media of a chat).
+    if (chat.isWhatsAppChannel()) {
+        ChannelInfoScreen(chat, onBack = nav::back, onLeft = nav::left, modifier = modifier)
+        return
+    }
     val platform = LocalApp.current.platform
     val viewModel = chatInfoViewModel(chat)
     val state by viewModel.state.collectAsStateWithLifecycle()

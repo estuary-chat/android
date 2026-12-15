@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.ui.platform.LocalDensity
@@ -36,14 +38,20 @@ import chat.estuary.app.LocalApp
  *
  * With a mouse and keyboard (the desktop) it's a centred dialog instead, as a sheet rising from
  * the bottom of a wide window reads oddly there; Escape or a click outside closes it.
+ *
+ * [scrollable]: the content scrolls when it's taller than the screen or window, as a list of
+ * options can be. Only for content that doesn't scroll itself: a lazy list, `verticalScroll` or
+ * a `weight(1f)` child inside a scrolling pop-up crashes (or gets no height).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppPopup(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    scrollable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val scroll = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
     if (LocalApp.current.platform.mouseAndKeyboard) {
         Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             val window = LocalWindowInfo.current.containerSize
@@ -54,7 +62,7 @@ fun AppPopup(
                 tonalElevation = 6.dp,
                 modifier = modifier.padding(24.dp).widthIn(min = 320.dp, max = 560.dp).heightIn(max = maxHeight),
             ) {
-                Column(Modifier.padding(top = 20.dp, bottom = 12.dp), content = content)
+                Column(scroll.padding(top = 20.dp, bottom = 12.dp), content = content)
             }
         }
         return
@@ -64,7 +72,7 @@ fun AppPopup(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         modifier = modifier,
     ) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp), content = content)
+        Column(scroll.navigationBarsPadding().padding(bottom = 8.dp), content = content)
     }
 }
 

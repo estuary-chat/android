@@ -3,6 +3,7 @@ package chat.estuary.core
 import android.app.Application
 import android.os.Build
 import android.util.Log
+import chat.estuary.prefs.AppPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -14,9 +15,18 @@ import java.io.File
  * The core is created and started off the main thread on first use: native library loading,
  * the TLS platform hook, the Keystore-wrapped store key, then restoring saved accounts.
  */
-class AndroidCoreHolder(private val app: Application, scope: CoroutineScope) : CoreHolder {
+class AndroidCoreHolder(
+    private val app: Application,
+    scope: CoroutineScope,
+    prefs: () -> StateFlow<AppPrefs>,
+) : CoreHolder {
 
-    private val runtime = CoreRuntime(scope, ::create) { e -> Log.e(TAG, "Rust core failed to start", e) }
+    private val runtime = CoreRuntime(
+        scope,
+        ::create,
+        onFailure = { e -> Log.e(TAG, "Rust core failed to start", e) },
+        prefs = prefs,
+    )
 
     override suspend fun get(): EstuaryCore = runtime.get()
 
@@ -29,6 +39,7 @@ class AndroidCoreHolder(private val app: Application, scope: CoroutineScope) : C
 
     override fun consumeOAuthRedirect(): String? = runtime.consumeOAuthRedirect()
 
+    /** The core, not started yet ([CoreRuntime] starts it). */
     private suspend fun create(): EstuaryCore {
         NativePlatform.ensureInitialized(app)
         val core = EstuaryCore(
@@ -41,7 +52,6 @@ class AndroidCoreHolder(private val app: Application, scope: CoroutineScope) : C
                 cacheDir = File(app.cacheDir, "core").absolutePath,
             ),
         )
-        core.start()
         return core
     }
 

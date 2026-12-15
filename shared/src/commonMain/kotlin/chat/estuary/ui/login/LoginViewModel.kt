@@ -30,6 +30,8 @@ data class LoginUiState(
     val password: String = "",
     val busy: LoginBusy = LoginBusy.None,
     val error: String? = null,
+    /** The sign-in page's link, shown to open by hand when no browser could be opened. */
+    val signInUrl: String? = null,
 )
 
 sealed interface LoginEvent {
@@ -91,14 +93,15 @@ class LoginViewModel(private val holder: CoreHolder, private val platform: Platf
         platform.endSignIn()
         viewModelScope.launch {
             login?.cancelOauth()
-            _state.update { it.copy(busy = LoginBusy.None) }
+            _state.update { it.copy(busy = LoginBusy.None, signInUrl = null) }
         }
     }
 
-    fun onBrowserUnavailable() = _state.update {
-        platform.endSignIn()
-        it.copy(busy = LoginBusy.None, error = "No browser is available to sign in.")
-    }
+    /**
+     * No browser could be opened for [url]: it's shown to open by hand (copied into any browser),
+     * and the sign-in keeps waiting for the browser's return as it would have.
+     */
+    fun onBrowserUnavailable(url: String) = _state.update { it.copy(signInUrl = url) }
 
     /** Handles back: returns false when there is no earlier step. */
     fun back(): Boolean {
@@ -116,7 +119,7 @@ class LoginViewModel(private val holder: CoreHolder, private val platform: Platf
             _state.update { it.copy(error = "That sign-in expired. Please try again.") }
             return
         }
-        _state.update { it.copy(busy = LoginBusy.SigningIn, error = null) }
+        _state.update { it.copy(busy = LoginBusy.SigningIn, error = null, signInUrl = null) }
         try {
             pending.finishOauth(redirect)
             _events.send(LoginEvent.SignedIn)

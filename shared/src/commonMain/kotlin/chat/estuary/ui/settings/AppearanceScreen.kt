@@ -2,6 +2,8 @@
 
 package chat.estuary.ui.settings
 
+import chat.estuary.platform.hasSystemColors
+import chat.estuary.platform.systemColorsFromAccent
 import kotlin.time.Clock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -385,12 +387,15 @@ private fun Stepper(
 @Composable
 private fun ColorSettings(appearance: Appearance, store: AppearanceStore) {
     Segmented(
-        options = ColorSource.entries,
+        // The system's colors only where it has some.
+        options = ColorSource.entries.filter { it != ColorSource.Wallpaper || hasSystemColors },
         selected = appearance.source,
         label = {
             when (it) {
                 ColorSource.Estuary -> stringResource(Res.string.appearance_estuary)
-                ColorSource.Wallpaper -> stringResource(Res.string.appearance_wallpaper)
+                ColorSource.Wallpaper -> stringResource(
+                    if (systemColorsFromAccent) Res.string.appearance_system_accent else Res.string.appearance_wallpaper,
+                )
                 ColorSource.Custom -> stringResource(Res.string.appearance_custom)
             }
         },
@@ -409,7 +414,9 @@ private fun ColorSettings(appearance: Appearance, store: AppearanceStore) {
             HueSlider(appearance.customColor, onPick = store::setCustomColor)
         }
         ColorSource.Wallpaper -> Text(
-            stringResource(Res.string.appearance_wallpaper_summary),
+            stringResource(
+                if (systemColorsFromAccent) Res.string.appearance_system_accent_summary else Res.string.appearance_wallpaper_summary,
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

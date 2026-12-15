@@ -221,6 +221,71 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (chat, member)
     ) WITHOUT ROWID;
 ",
+    r"
+    -- 0.7.0: WhatsApp channels the user follows (kept only with Preferences â€º WhatsApp Channels
+    -- on): chats of their own kind, posts from the channel's admins.
+    ALTER TABLE chats ADD COLUMN is_channel INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE channels (
+        jid TEXT PRIMARY KEY NOT NULL,
+        description TEXT,
+        followers INTEGER,
+        verified INTEGER NOT NULL DEFAULT 0,
+        -- The code of its link (`https://whatsapp.com/channel/<code>`).
+        invite_code TEXT,
+        -- Its picture and a small one, to fetch (plain HTTPS).
+        picture_url TEXT,
+        preview_url TEXT
+    ) WITHOUT ROWID;
+    -- A post's id on WhatsApp's server (reactions, votes and older posts go by it) and what the
+    -- server last said about it. Counts are WhatsApp's: who reacted or voted isn't known.
+    CREATE TABLE channel_posts (
+        chat TEXT NOT NULL,
+        -- The post's message id, as in `messages`.
+        id TEXT NOT NULL,
+        server_id INTEGER NOT NULL,
+        views INTEGER,
+        -- JSON: [[emoji, count], â€¦] and [[option hash (hex), count], â€¦].
+        reactions TEXT,
+        votes TEXT,
+        -- The user's reaction and poll answers, as sent from here.
+        own_reaction TEXT,
+        own_votes TEXT,
+        PRIMARY KEY (chat, id)
+    ) WITHOUT ROWID;
+    CREATE INDEX channel_posts_by_server ON channel_posts (chat, server_id);
+    -- WhatsApp Status (kept only with Preferences â€º WhatsApp Status on): updates from the last
+    -- 24 hours, the user's own and their contacts'.
+    CREATE TABLE statuses (
+        -- Identity id of who posted it (the user's own id for theirs).
+        author TEXT NOT NULL,
+        id TEXT NOT NULL,
+        from_me INTEGER NOT NULL,
+        timestamp_ms INTEGER NOT NULL,
+        -- JSON of StoredBody.
+        body TEXT NOT NULL,
+        -- A text update's look: background colour (0xAARRGGBB) and font.
+        background INTEGER,
+        font INTEGER,
+        -- As for messages: what's needed to download its file later.
+        media BLOB,
+        -- The author as WhatsApp addressed them, for the seen receipt.
+        wire_sender TEXT NOT NULL,
+        seen INTEGER NOT NULL DEFAULT 0,
+        -- The user's own: who it was sent to (JSON list of JIDs), to delete it from them all.
+        recipients TEXT,
+        PRIMARY KEY (author, id)
+    ) WITHOUT ROWID;
+    CREATE INDEX statuses_by_time ON statuses (timestamp_ms);
+    -- Who saw the user's own updates, and their reaction if they sent one.
+    CREATE TABLE status_views (
+        id TEXT NOT NULL,
+        -- Identity id of the viewer.
+        viewer TEXT NOT NULL,
+        timestamp_ms INTEGER NOT NULL,
+        reaction TEXT,
+        PRIMARY KEY (id, viewer)
+    ) WITHOUT ROWID;
+",
 ];
 
 /// The link preview a text message came with.
@@ -749,6 +814,8 @@ pub(crate) struct ChatRow {
     pub(crate) mentions: u32,
     /// Muted until then (-1: for good), if muted at all.
     pub(crate) muted_until_ms: Option<i64>,
+    /// A WhatsApp channel the user follows.
+    pub(crate) is_channel: bool,
     pub(crate) latest: Option<MessageRow>,
 }
 
@@ -1308,8 +1375,14 @@ impl MessageStore {
         self.db
             .call(move |conn| {
                 let rows: Vec<ChatRow> = {
+                    // Channels only while they're shown (Preferences â€º WhatsApp Channels).
+                    let channels = if crate::updates::channels_on() {
+                        ""
+                    } else {
+                        "AND NOT c.is_channel"
+                    };
                     let mut stmt = conn.prepare(&format!(
-                        "{CHAT_QUERY} WHERE c.jid NOT IN (SELECT jid FROM communities)
+                        "{CHAT_QUERY} WHERE c.jid NOT IN (SELECT jid FROM communities) {channels}
                          ORDER BY c.last_activity_ms IS NULL,
                                                c.last_activity_ms DESC LIMIT ?1"
                     ))?;
@@ -3149,7 +3222,8 @@ const CHAT_QUERY: &str =
                                   WHERE i.id = c.jid AND i.wire LIKE '%@s.whatsapp.net' LIMIT 1),
                                  c.is_group, c.last_activity_ms, c.unread_count, c.pinned,
                                  c.archived, c.marked_unread, c.unread_mentions,
-                                 (SELECT u.until_ms FROM mutes u WHERE u.chat = c.jid)
+                                 (SELECT u.until_ms FROM mutes u WHERE u.chat = c.jid),
+                                 c.is_channel
                           FROM chats c LEFT JOIN contacts k ON k.jid = c.jid";
 
 const MESSAGE_QUERY: &str = "SELECT m.rowid, m.id, m.sender,
@@ -3496,6 +3570,7 @@ fn chat_row(row: &Row<'_>) -> rusqlite::Result<ChatRow> {
         marked_unread: row.get(8)?,
         mentions: row.get(9)?,
         muted_until_ms: row.get(10)?,
+        is_channel: row.get(11)?,
         latest: None,
     })
 }

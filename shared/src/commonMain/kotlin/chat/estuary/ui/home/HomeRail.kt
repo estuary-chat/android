@@ -33,6 +33,7 @@ import chat.estuary.resources.tab_search
 import chat.estuary.resources.tab_show_all_accounts
 import chat.estuary.resources.tab_spaces
 import chat.estuary.ui.common.onSecondaryClick
+import chat.estuary.ui.theme.LocalAppearance
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -120,7 +121,8 @@ private fun RailItem(
                 Icon(icon, contentDescription = description)
             }
         },
-        label = { Text(label) },
+        // Names under the icons only with Settings › Appearance › Tab labels on, as on the tab bar.
+        label = if (LocalAppearance.current.tabLabels) ({ Text(label) }) else null,
         modifier = modifier,
     )
 }

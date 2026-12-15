@@ -7,7 +7,9 @@ import androidx.compose.ui.graphics.toArgb
 import com.materialkolor.dynamiccolor.DynamicColor
 import com.materialkolor.dynamiccolor.MaterialDynamicColors
 import com.materialkolor.hct.Hct
+import com.materialkolor.scheme.DynamicScheme
 import com.materialkolor.scheme.SchemeFidelity
+import com.materialkolor.scheme.SchemeTonalSpot
 
 /** Estuary's brand orange: the default theme seed, matching the launcher icon. */
 val EstuaryOrange = Color(0xFFF26B1D)
@@ -33,8 +35,19 @@ val WhatsAppGreen = Color(0xFF25D366)
  * A Material 3 color scheme generated from [seed], the way Material You does from a wallpaper.
  * "Fidelity" keeps the primary color close to the seed, so the chosen color shows as chosen.
  */
-fun seedColorScheme(seed: Color, dark: Boolean): ColorScheme {
-    val scheme = SchemeFidelity(Hct.fromInt(seed.toArgb()), dark, contrastLevel = 0.0)
+fun seedColorScheme(seed: Color, dark: Boolean): ColorScheme =
+    SchemeFidelity(Hct.fromInt(seed.toArgb()), dark, contrastLevel = 0.0).toColorScheme()
+
+/**
+ * A scheme from the system's accent color (the desktop's), made as Android makes Material You's
+ * from the wallpaper ("tonal spot"): the accent for primary, related but distinct secondary and
+ * tertiary colors, and calm, nearly neutral surfaces.
+ */
+fun accentColorScheme(accent: Color, dark: Boolean): ColorScheme =
+    SchemeTonalSpot(Hct.fromInt(accent.toArgb()), dark, contrastLevel = 0.0).toColorScheme()
+
+private fun DynamicScheme.toColorScheme(): ColorScheme {
+    val scheme = this
     val roles = MaterialDynamicColors()
     fun DynamicColor.color() = Color(getArgb(scheme))
     // Every role is set, so the light builder serves for both modes (only defaults differ).

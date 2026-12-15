@@ -12,6 +12,13 @@ pub trait TypingListener: Send + Sync {
     fn on_typing(&self, names: Vec<String>);
 }
 
+/// Told that WhatsApp status updates came, went or were seen: fetch them again
+/// (`EstuaryCore::whatsapp_statuses`). Also told once on subscribing.
+#[uniffi::export(foreign)]
+pub trait StatusListener: Send + Sync {
+    fn on_statuses_changed(&self);
+}
+
 /// Told a chat's pinned messages (oldest pin first), whenever they change.
 #[uniffi::export(foreign)]
 pub trait PinnedListener: Send + Sync {
@@ -20,6 +27,12 @@ pub trait PinnedListener: Send + Sync {
 
 // --- Listeners (implemented in Kotlin) ---------------------------------------------------------
 // All are called on core runtime threads: implementations must return quickly and never block.
+
+/// Told of an avatar (`avatar_url`) of account `account_id` whose picture changed.
+#[uniffi::export(foreign)]
+pub trait AvatarListener: Send + Sync {
+    fn on_avatar_changed(&self, account_id: String, avatar: String);
+}
 
 #[uniffi::export(foreign)]
 pub trait AccountsListener: Send + Sync {

@@ -215,16 +215,17 @@ fun isLottie(path: String) = path.substringAfterLast('.', "").equals("was", igno
  * Sends sticker [file] (from an added pack) to [chat], as WhatsApp's stickers are sent. A Lottie
  * one goes as it is: it carries WhatsApp's signature.
  */
-fun sendPackSticker(app: AppServices, chat: ChatRef, file: String, replyTo: String?) {
+fun sendPackSticker(app: AppServices, chat: ChatRef, file: String, reply: ReplyTarget?) {
     app.appScope.launch {
         try {
-            val upload = if (isLottie(file)) {
+            val prepared = if (isLottie(file)) {
                 // WhatsApp's Lottie stickers are 512 by 512.
-                app.mediaTools.prepareOriginal(file, LOTTIE_STICKER_TYPE, MediaKind.STICKER, replyTo)
+                app.mediaTools.prepareOriginal(file, LOTTIE_STICKER_TYPE, MediaKind.STICKER, null)
                     .copy(filename = "sticker.was", width = 512u, height = 512u)
             } else {
-                app.mediaTools.prepareOriginal(file, "image/webp", MediaKind.STICKER, replyTo).copy(filename = "sticker.webp")
+                app.mediaTools.prepareOriginal(file, "image/webp", MediaKind.STICKER, null).copy(filename = "sticker.webp")
             }
+            val upload = prepared.replying(reply)
             val timeline = app.core.get().openTimeline(chat)
             try {
                 timeline.sendMedia(upload)

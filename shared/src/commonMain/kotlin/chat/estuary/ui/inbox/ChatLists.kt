@@ -94,7 +94,7 @@ fun ListOptionsSheet(list: ChatList, onDismiss: () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val fail = { e: CoreException -> app.platform.toast(e.userMessage(), long = true) }
-    AppPopup(onDismissRequest = onDismiss) {
+    AppPopup(onDismissRequest = onDismiss, scrollable = true) {
         Column(Modifier.padding(bottom = 16.dp)) {
             Text(
                 list.name,
@@ -193,7 +193,7 @@ private fun AddToListSheet(chat: ChatRef, onDismiss: () -> Unit) {
             emptyList()
         }
     }
-    AppPopup(onDismissRequest = onDismiss) {
+    AppPopup(onDismissRequest = onDismiss, scrollable = true) {
         Column(Modifier.padding(bottom = 16.dp)) {
             Text(
                 stringResource(Res.string.lists_add_to),

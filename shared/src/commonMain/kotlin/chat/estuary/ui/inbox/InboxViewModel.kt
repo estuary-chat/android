@@ -46,11 +46,13 @@ enum class ChatFilter {
     Invites,
     Matrix,
     WhatsApp,
+    /** WhatsApp channels the user follows (only offered with Preferences â€º WhatsApp Channels on). */
+    Channels,
     ;
 
     fun excludes(other: ChatFilter): Boolean = other != this && when (this) {
         Invites -> other != Matrix && other != WhatsApp
-        Unread, Favourites, LowPriority, People, Rooms -> other == Invites || pair(other)
+        Unread, Favourites, LowPriority, People, Rooms, Channels -> other == Invites || pair(other)
         Matrix, WhatsApp -> pair(other)
     }
 
@@ -61,6 +63,10 @@ enum class ChatFilter {
             setOf(People, Rooms),
             setOf(Favourites, LowPriority),
             setOf(Matrix, WhatsApp),
+            // A channel is neither a person nor a room, and only WhatsApp has them.
+            setOf(People, Channels),
+            setOf(Rooms, Channels),
+            setOf(Matrix, Channels),
         )
     }
 }
@@ -76,6 +82,7 @@ fun Set<ChatFilter>.toQuery(): InboxQuery = InboxQuery(
     kind = when {
         ChatFilter.People in this -> ChatKind.PEOPLE
         ChatFilter.Rooms in this -> ChatKind.GROUPS
+        ChatFilter.Channels in this -> ChatKind.CHANNELS
         else -> null
     },
     favouritesOnly = ChatFilter.Favourites in this,

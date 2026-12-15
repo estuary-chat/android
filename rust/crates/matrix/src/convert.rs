@@ -361,6 +361,7 @@ fn timeline_event(event: &EventTimelineItem, own: Option<&UserId>, names: &Names
         // The server's push rules said to highlight it (a mention or a keyword).
         mentions_you: event.is_highlighted() && !event.is_own(),
         forwarded_from: forwarded.and_then(|f| f.origin.clone()),
+        views: None,
         reactions,
         // MSC4553: forwards can't be edited.
         can_edit: event.is_editable() && !forwarded.is_some_and(|f| f.is_msc4553),
@@ -484,7 +485,8 @@ pub(super) fn event_content(content: &SdkContent) -> EventContent {
 }
 
 /// A poll with its answers and votes; `own` marks the user's votes. With `names`, each answer
-/// lists who picked it (once the votes may be seen: a disclosed poll, or an ended one).
+/// lists who picked it, also in an undisclosed poll that is still open: every vote is in the
+/// room, and the app shows them there only when the user asks.
 pub(super) fn poll_body(
     poll: &matrix_sdk_ui::timeline::PollState,
     own: Option<&UserId>,
@@ -497,7 +499,6 @@ pub(super) fn poll_body(
         results.kind,
         matrix_sdk::ruma::events::poll::start::PollKind::Disclosed
     );
-    let show_voters = disclosed || ended;
     let mut voters = std::collections::HashSet::new();
     let answers = results
         .answers
@@ -515,7 +516,7 @@ pub(super) fn poll_body(
                 is_own_vote: own
                     .is_some_and(|own| votes.is_some_and(|v| v.iter().any(|u| u == own))),
                 voters: match (names, votes) {
-                    (Some(names), Some(votes)) if show_voters => votes
+                    (Some(names), Some(votes)) => votes
                         .iter()
                         .map(|user| Reactor {
                             user_id: user.to_string(),
@@ -537,7 +538,7 @@ pub(super) fn poll_body(
             voters: u32::try_from(voters.len()).unwrap_or(u32::MAX),
             ended,
             can_end: own_poll && !ended,
-            // Matrix polls have neither (undisclosed ones show voters once they end).
+            // Matrix polls have neither.
             anonymous: false,
             can_add_answer: false,
             is_quiz: false,

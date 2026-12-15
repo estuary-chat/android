@@ -44,10 +44,11 @@ internal class DesktopApp : AppServices, AppRequests by AppRequestsState() {
     private fun store(name: String) = stores.getOrPut(name) { PropertiesFileStore(DesktopPaths.dataDir.resolve("$name.properties")) }
 
     override val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    override val core: CoreRuntime = desktopCore(appScope)
     // With a keyboard always there, Enter sends (Shift+Enter: a new line), as desktop chat apps do.
     // The stores have Android's names: a backup's settings carry over either way.
+    // Before the core: it starts straight away and reads them.
     override val prefs = AppPrefsStore(store("app_prefs"), AppPrefs(enterSends = true))
+    override val core: CoreRuntime = desktopCore(appScope) { prefs.prefs }
     override val appearance = AppearanceStore(store("appearance"))
     override val platform = DesktopPlatform(appScope, DesktopPaths.dataDir, DesktopPaths.cacheDir)
 

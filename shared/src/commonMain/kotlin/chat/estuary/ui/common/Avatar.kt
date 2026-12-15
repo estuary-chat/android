@@ -35,6 +35,7 @@ import chat.estuary.ui.theme.LocalAppearance
 import chat.estuary.core.NetworkKind
 import chat.estuary.ui.theme.WhatsAppGreen
 import chat.estuary.ui.media.rememberAvatarPath
+import chat.estuary.ui.media.avatarVersion
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -165,14 +166,17 @@ fun InitialsAvatar(
     }
     Box(modifier.size(size).then(press).clearAndSetSemantics { }) {
         if (picture != null) {
-            coil3.compose.AsyncImage(
-                model = picture,
-                contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier
-                    .size(size)
-                    .clip(shape ?: appearance.avatarShape.shape),
-            )
+            // A new picture in the same file loads anew (see avatarVersion).
+            androidx.compose.runtime.key(avatarVersion(accountId, avatarUrl)) {
+                coil3.compose.AsyncImage(
+                    model = picture,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier
+                        .size(size)
+                        .clip(shape ?: appearance.avatarShape.shape),
+                )
+            }
         } else {
             Box(
                 contentAlignment = Alignment.Center,

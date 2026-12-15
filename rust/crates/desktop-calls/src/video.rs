@@ -474,34 +474,63 @@ fn screen_to_i420(frame: &DesktopFrame, max_side: u32) -> Option<I420Buffer> {
 /// The resolution the camera is asked for (the video source's).
 pub const CAMERA_RESOLUTION: (u32, u32) = (WIDTH, HEIGHT);
 
+/// The frame formats the camera may send, best first: uncompressed ones only (JPEG frames would
+/// need a decoder).
+const CAMERA_FORMATS: [FrameFormat; 5] = [
+    FrameFormat::NV12,
+    FrameFormat::YUYV,
+    FrameFormat::RAWRGB,
+    FrameFormat::RAWBGR,
+    FrameFormat::GRAY,
+];
+
 fn open_camera(index: usize) -> Result<Camera, String> {
     let which = nokhwa::query(ApiBackend::Auto)
         .ok()
         .and_then(|cameras| cameras.get(index).map(|info| info.index().clone()))
         .unwrap_or(CameraIndex::Index(index as u32));
-    // Uncompressed formats only: JPEG frames would need a decoder.
-    let formats = [
-        FrameFormat::NV12,
-        FrameFormat::YUYV,
-        FrameFormat::RAWRGB,
-        FrameFormat::RAWBGR,
-        FrameFormat::GRAY,
-    ];
-    let requested = RequestedFormat::with_formats(
-        RequestedFormatType::Closest(CameraFormat::new_from(
-            WIDTH,
-            HEIGHT,
-            FrameFormat::NV12,
-            FPS,
-        )),
-        &formats,
-    );
-    let mut camera =
-        Camera::new(which, requested).map_err(|e| format!("there's no camera to use: {e}"))?;
+    // nokhwa's own "closest" only looks at the one format it's given (NV12, which Linux cameras
+    // rarely have) at exactly the size asked for. So the camera opens with any usable format, and
+    // the best of all it offers is chosen here.
+    let any = RequestedFormat::with_formats(RequestedFormatType::None, &CAMERA_FORMATS);
+    let mut camera = Camera::new(which, any).map_err(|e| match e {
+        nokhwa::NokhwaError::GetPropertyError { .. } => format!(
+            "this camera sends no picture format Estuary can use yet (perhaps only MJPEG): {e}"
+        ),
+        e => format!("there's no camera to use: {e}"),
+    })?;
+    if let Some(best) = camera
+        .compatible_camera_formats()
+        .ok()
+        .and_then(|formats| best_camera_format(&formats))
+    {
+        // If the camera refuses it, the format it opened with stays.
+        let _ = camera.set_camera_requset(RequestedFormat::with_formats(
+            RequestedFormatType::Exact(best),
+            &CAMERA_FORMATS,
+        ));
+    }
     camera
         .open_stream()
         .map_err(|e| format!("the camera can't start: {e}"))?;
     Ok(camera)
+}
+
+/// The best of `formats` for a call: smooth (15 fps or more) first, then the size nearest
+/// [`WIDTH`]×[`HEIGHT`], then the frame rate nearest [`FPS`], then the format's place in
+/// [`CAMERA_FORMATS`].
+fn best_camera_format(formats: &[CameraFormat]) -> Option<CameraFormat> {
+    formats
+        .iter()
+        .filter(|f| CAMERA_FORMATS.contains(&f.format()))
+        .min_by_key(|f| {
+            let jerky = f.frame_rate() < 15;
+            let size_gap = f.width().abs_diff(WIDTH) + f.height().abs_diff(HEIGHT);
+            let rate_gap = f.frame_rate().abs_diff(FPS);
+            let rank = CAMERA_FORMATS.iter().position(|x| *x == f.format());
+            (jerky, size_gap, rate_gap, rank)
+        })
+        .copied()
 }
 
 /// A camera frame as I420.
@@ -609,6 +638,28 @@ fn camera_to_i420(data: &[u8], format: FrameFormat, width: u32, height: u32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A typical Linux webcam: YUYV at every size (slow when large) and MJPEG.
+    #[test]
+    fn picks_a_usable_camera_format() {
+        let f = |w, h, format, fps| CameraFormat::new_from(w, h, format, fps);
+        let webcam = [
+            f(1280, 720, FrameFormat::MJPEG, 30),
+            f(1280, 720, FrameFormat::YUYV, 10),
+            f(640, 480, FrameFormat::YUYV, 30),
+            f(640, 480, FrameFormat::YUYV, 15),
+            f(320, 240, FrameFormat::YUYV, 30),
+        ];
+        assert_eq!(best_camera_format(&webcam), Some(f(640, 480, FrameFormat::YUYV, 30)));
+        // NV12 before YUYV at the same size and rate (Windows cameras).
+        let both = [f(640, 480, FrameFormat::YUYV, 30), f(640, 480, FrameFormat::NV12, 30)];
+        assert_eq!(best_camera_format(&both), Some(f(640, 480, FrameFormat::NV12, 30)));
+        // Smooth beats size: 1280×720 at 10 fps loses to 320×240 at 30.
+        let slow = [f(1280, 720, FrameFormat::YUYV, 10), f(320, 240, FrameFormat::YUYV, 30)];
+        assert_eq!(best_camera_format(&slow), Some(f(320, 240, FrameFormat::YUYV, 30)));
+        // Only MJPEG: nothing usable.
+        assert_eq!(best_camera_format(&webcam[..1]), None);
+    }
 
     /// A 2 × 1 picture (red, green) turned a quarter clockwise is 1 × 2: red on top.
     #[test]

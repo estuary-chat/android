@@ -191,6 +191,16 @@ data class AppPrefs(
     /** Chats in a space (Matrix) or community (WhatsApp) show it in the chat list, like WhatsApp. */
     val showChatSpace: Boolean = true,
     /**
+     * WhatsApp Status: contacts' status updates in a strip at the top of the Chats list, and
+     * posting your own. Off until turned on: until then status updates aren't kept at all.
+     */
+    val whatsAppStatus: Boolean = false,
+    /**
+     * WhatsApp Channels: the channels the user follows show in the Chats list (with a filter of
+     * their own). Off until turned on: until then nothing about channels is fetched.
+     */
+    val whatsAppChannels: Boolean = false,
+    /**
      * A space's (Matrix) or community's (WhatsApp) chats show under one row for it in the Chats
      * list, unless [spaceGrouping] says otherwise for that space.
      */
@@ -301,6 +311,8 @@ class AppPrefsStore(private val stored: KeyValueStore, private val defaults: App
                 ?.let { name -> SwipeAction.entries.firstOrNull { it.name == name } } ?: defaults.swipeLeft,
             pinFavourites = bool("pin_favourites", defaults.pinFavourites),
             showChatSpace = bool("show_chat_space", defaults.showChatSpace),
+            whatsAppStatus = bool("whatsapp_status", defaults.whatsAppStatus),
+            whatsAppChannels = bool("whatsapp_channels", defaults.whatsAppChannels),
             groupSpaceChats = bool("group_space_chats", defaults.groupSpaceChats),
             spaceGrouping = stored.getStringSet("grouped_spaces").orEmpty().associateWith { true } +
                 stored.getStringSet("ungrouped_spaces").orEmpty().associateWith { false },
@@ -373,6 +385,8 @@ class AppPrefsStore(private val stored: KeyValueStore, private val defaults: App
         putString("swipe_left", p.swipeLeft.name)
         putBoolean("pin_favourites", p.pinFavourites)
         putBoolean("show_chat_space", p.showChatSpace)
+        putBoolean("whatsapp_status", p.whatsAppStatus)
+        putBoolean("whatsapp_channels", p.whatsAppChannels)
         putBoolean("group_space_chats", p.groupSpaceChats)
         putStringSet("grouped_spaces", p.spaceGrouping.filterValues { it }.keys.toSet())
         putStringSet("ungrouped_spaces", p.spaceGrouping.filterValues { !it }.keys.toSet())

@@ -185,6 +185,7 @@ pub(super) fn parse(content: &Map<String, Value>, body: &MessageBody) -> Option<
 pub(super) fn parse_own_fallback(body: &MessageBody) -> Option<PrivateReply> {
     let html = match body {
         MessageBody::Text { html, .. } | MessageBody::Notice { html, .. } => html.as_deref()?,
+        MessageBody::Media { caption_html, .. } => caption_html.as_deref()?,
         _ => return None,
     };
     let rest = html.strip_prefix("<blockquote><a href=\"")?;
@@ -241,6 +242,12 @@ fn strip(body: &MessageBody) -> Option<(Option<String>, MessageBody)> {
         MessageBody::Text { text, html }
         | MessageBody::Notice { text, html }
         | MessageBody::Emote { text, html } => (text, html.as_deref()),
+        // A file sent as a private reply: the quote is in its caption.
+        MessageBody::Media {
+            caption,
+            caption_html,
+            ..
+        } => (caption, caption_html.as_deref()),
         _ => return None,
     };
     let plain = strip_plain(text);
@@ -255,6 +262,12 @@ fn strip(body: &MessageBody) -> Option<(Option<String>, MessageBody)> {
     let body = match body {
         MessageBody::Notice { .. } => MessageBody::Notice { text, html },
         MessageBody::Emote { .. } => MessageBody::Emote { text, html },
+        MessageBody::Media { kind, media, .. } => MessageBody::Media {
+            kind: *kind,
+            caption: text.trim().to_owned(),
+            media: media.clone(),
+            caption_html: html,
+        },
         _ => MessageBody::Text { text, html },
     };
     Some((excerpt.filter(|e| !e.is_empty()), body))
@@ -419,6 +432,29 @@ mod tests {
         );
         // The local echo has only the fallback.
         assert_eq!(parse_own_fallback(&body), Some(reply));
+    }
+
+    #[test]
+    fn reads_a_file_it_sends() {
+        let image = |caption: &str, caption_html: Option<String>| MessageBody::Media {
+            kind: MediaKind::Image,
+            caption: caption.into(),
+            media: None,
+            caption_html,
+        };
+        for (answer, shown_html) in [("Look", Some("Look")), ("", None)] {
+            let (plain, html) = compose(answer, None, &original(), "Lunch?", &[]);
+            let mut content = Map::new();
+            content.insert("msgtype".into(), "m.image".into());
+            content.insert("body".into(), plain.clone().into());
+            content.extend(extra(&original()));
+            let body = image(&plain, Some(html));
+            let reply = parse(&content, &body).unwrap();
+            assert_eq!(reply.original, original());
+            assert_eq!(reply.excerpt.as_deref(), Some("Lunch?"));
+            assert_eq!(reply.body, image(answer, shown_html.map(str::to_owned)));
+            assert_eq!(parse_own_fallback(&body), Some(reply));
+        }
     }
 
     #[test]

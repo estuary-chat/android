@@ -122,6 +122,10 @@
     <string name="poll_view_votes">View votes</string>
     <!-- An anonymous poll's voters, only on request (ui/timeline/Polls.kt). -->
     <string name="poll_reveal_votes">Show who voted</string>
+    <string name="poll_show_hidden">Show results</string>
+    <string name="poll_show_hidden_title">Show results early?</string>
+    <string name="poll_show_hidden_text">Whoever made this poll hid its results until it ends. Every vote still goes to everyone in the room, so Estuary can show them now. Other apps wait until it ends.</string>
+    <string name="poll_hidden_shown">Others see results when it ends</string>
     <string name="schedule_in_hour">In an hour</string>
     <string name="schedule_tonight">Tonight</string>
     <string name="schedule_tomorrow">Tomorrow morning</string>

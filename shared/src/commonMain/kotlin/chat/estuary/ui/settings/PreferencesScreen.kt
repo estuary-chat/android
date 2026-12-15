@@ -265,6 +265,19 @@ private fun ChatRows(prefs: AppPrefs, store: AppPrefsStore) {
         checked = prefs.showChatSpace,
         onChange = { on -> store.update { it.copy(showChatSpace = on) } },
     )
+    // WhatsApp's Status and Channels, in the Chats list: off until turned on.
+    SwitchRow(
+        title = stringResource(Res.string.prefs_whatsapp_status),
+        summary = stringResource(Res.string.prefs_whatsapp_status_summary),
+        checked = prefs.whatsAppStatus,
+        onChange = { on -> store.update { it.copy(whatsAppStatus = on) } },
+    )
+    SwitchRow(
+        title = stringResource(Res.string.prefs_whatsapp_channels),
+        summary = stringResource(Res.string.prefs_whatsapp_channels_summary),
+        checked = prefs.whatsAppChannels,
+        onChange = { on -> store.update { it.copy(whatsAppChannels = on) } },
+    )
     // The default for every space; each can differ (its menu, or a chat's long press).
     SwitchRow(
         title = stringResource(Res.string.prefs_group_space_chats),

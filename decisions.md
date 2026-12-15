@@ -546,8 +546,15 @@ own sessions.
 - **Media:** pictures, stickers, videos, voice notes, audio and files in the timeline, fetched on
   demand into the app's cache (`EstuaryCore::load_media`; pictures under 8 MB load by
   themselves). A full-screen viewer zooms pictures and plays videos (media3), with share and
-  save to the device's Pictures / Movies / Download folders. Avatars for chats, spaces and group
-  senders (`load_avatar`; WhatsApp profile pictures are fetched at most once a day).
+  save to the device's Pictures / Movies / Download folders. Selected messages (an album, say)
+  save together ("Save all"). Avatars for chats, spaces and group senders (`load_avatar`):
+  fetched only as they're shown (WhatsApp: at most three lookups at a time, never a sweep of
+  every contact), kept on disk for three days, and fetched again when WhatsApp says a picture
+  changed (its `PictureUpdate`, through `subscribe_avatar_changes`, which drops the cached copies
+  and tells the app) or when the picture is opened full size. Matrix needs none of that: a new
+  picture is a new URL. The app asks the core again every six hours (from its disk copy, mostly),
+  and keys avatar images by a version bumped once a re-asked file may hold a new picture (Coil
+  keys files by their change time, but only loads again for a new request).
 - **Sending:** the attach button picks photos and videos (several at once), takes a picture, or
   any file; each gets its own caption, pictures can be cropped, rotated and drawn on. Pictures are
   re-encoded to 1600 px (4096 px with HD), which also strips their location metadata; videos over
@@ -561,6 +568,12 @@ own sessions.
   received before this version show without votes). WhatsApp polls can also let everyone add
   answers (`rust/crates/whatsapp/src/poll_answers.rs` builds those, and the added answers, which carry the stanza label
   phones expect), close at a set time, hide voters, or be a quiz. Unsent polls are kept as drafts.
+  Results show before the user votes (a quiz's once answered). A Matrix poll that hides results
+  until it ends shows them early only when the user asks, after a warning (every vote is in the
+  room). The creator of a WhatsApp poll may add answers even when others may not. whatsapp-rust
+  0.8 stores the secret inside the first added answer it opens as the poll's own, so it can't
+  open later ones; Estuary opens those itself with the poll's secret
+  (`poll_answers::open_added_answer`).
 - **Scheduled messages** (hold Send): kept on the device (`scheduled/Scheduled.kt`) and sent by
   an alarm (exact if the user allows it) through the core, like a notification reply; failed ones
   are retried a few times, then wait for the user.
@@ -584,7 +597,23 @@ own sessions.
   space or community, room directory, QR code scanner (matrix.to, wa.me and WhatsApp group invite
   links), and an invite link with its QR code.
 - **Appearance:** theme, pure black, font, text size, density, preview lines, avatar shape,
-  network badges, bubble color and corners, where message times show, tab labels.
+  network badges, bubble color and corners, where message times show, tab labels. Colors: Estuary
+  orange, a color of the user's ("fidelity", which keeps it as chosen), or the system's: Material
+  You from the wallpaper on Android; on the desktop its accent color (Windows' DWM accent; on
+  Linux the settings portal's, then GNOME's or KDE's setting), made as Android makes Material You
+  ("tonal spot") and the desktop's default where there is one.
+- **The desktop:** pop-ups are centred dialogs; long lists of options in them scroll
+  (`AppPopup(scrollable = true)`, only for content that doesn't scroll itself). The chat list's
+  and the Spaces tab's filters are a menu behind a filter button at the right of the title bar,
+  marked while any are on (phones keep the chips), and Settings is on the rail, whose names follow
+  the Tab labels setting. A message's hover bar sits beside it on its open side when the row has
+  room, else over its far top corner. Keyboard: Ctrl+K / Ctrl+F search, Ctrl+1/2/3 the tabs, Alt+↑/↓ (and
+  Ctrl+Tab, Ctrl+Page Up/Down) the previous or next chat, Alt+Shift+↑/↓ the previous or next
+  unread one, Ctrl+N a new chat, Ctrl+, Settings, Ctrl+/ or F1 the list of them all
+  (`ShortcutsSheet`). In search, ↑/↓ move through the results and Enter opens one; an opened chat
+  has the cursor in its message box. Links and files open with Java's Desktop, else (Linux, where
+  it needs GTK) `xdg-open`, then `gio open`; with no browser at all, the sign-in shows its link to
+  copy, and the browser's return still arrives.
 - **WhatsApp names:** people known only by LID are linked to their phone numbers from group member
   lists and whatsapp-rust's LID map, so their address-book names show in history.
 
@@ -610,7 +639,9 @@ own sessions.
   drafts, pinned messages, retrying failed sends, edit history and (Matrix) view source, stars,
   delete for me, reply privately (a reply bar in the person's chat and a quoted box with the group
   and sender on both networks; WhatsApp quotes natively, Matrix sends a quote and link that other
-  clients show plus a `chat.estuary.private_reply` key Estuary reads), link
+  clients show plus a `chat.estuary.private_reply` key Estuary reads; a file sent as the reply,
+  a photo, voice note, GIF or sticker, carries it too: `MediaUpload.reply_from_chat`, the quote
+  in its caption on Matrix), link
   previews (WhatsApp: the sender's; Matrix: the homeserver's, not in encrypted rooms unless
   allowed), search in a chat, a "new messages" divider, a gallery of media, docs and links,
   matrix.to links opened in the app. "Forwarded" labels (WhatsApp's own flag; on Matrix MSC4553,
@@ -859,8 +890,12 @@ The call button in a chat's top bar (and "Call" as a chat-list swipe) works per 
     (`rust/core/src/api/call_media.rs`). Joining, keys (into LiveKit's key provider inside the
     core), servers and encryption are as above. The microphone goes through WebRTC's own audio
     device module (its echo cancelling and noise suppression); the others play on the default
-    output. The camera (nokhwa: Media Foundation on Windows, V4L2 on Linux; 640×480 at 30 fps,
-    uncompressed formats only, so no JPEG decoder) feeds a LiveKit video source published as the
+    output. The camera (nokhwa: Media Foundation on Windows, V4L2 on Linux; uncompressed formats
+    only, so no JPEG decoder) opens with any usable format and then takes the best it offers:
+    15 fps or more, then the size nearest 640×480, then nearest 30 fps, NV12 before YUYV
+    (`best_camera_format`). nokhwa's own "closest" only considers the one format it's given at
+    exactly that size, and Linux webcams rarely have NV12, so it failed there ("Failed to
+    Fufill"). It feeds a LiveKit video source published as the
     camera; everyone's latest picture is kept in the core, and the call screen asks for it each
     time a tile draws (`CallMedia.video_frame`: RGBA, upright, scaled down to the tile, a serial to
     skip pictures already shown). The shared call screen opens in a window of its own
@@ -966,9 +1001,40 @@ default") open in Estuary (`links/WhatsAppLink.kt`, `links/DeepLinks.kt`):
   to join (approval needed) or Open;
 - with several WhatsApp accounts, a sheet asks which one; with none, the browser.
 
-Channels, call links and the website open like other links. Settings › Preferences › Links › "Open
+Call links and the website open like other links; channel links (`whatsapp.com/channel/…`) open
+a sheet with the channel and Follow (see below). Settings › Preferences › Links › "Open
 WhatsApp links in the browser" sends them to the browser instead, naming the browser so neither
 Estuary nor WhatsApp catches them.
+
+### WhatsApp Status and Channels
+
+Both are **off until turned on** (Settings › Preferences › WhatsApp Status / WhatsApp Channels;
+the app hands them to the core before it starts, `set_whatsapp_updates`). Off, status updates
+that arrive are dropped and nothing about channels is fetched; channels already kept stay out of
+the chat list. They live in the **Chats tab**, not a tab of their own. Only what whatsapp-rust
+offers is used (no hand-built requests): `client.status()` and `client.newsletter()`.
+
+- **Status** (`crates/whatsapp/src/status.rs`, tables `statuses` and `status_views`): updates
+  come like messages in `status@broadcast` and are kept 24 hours. A strip of circles tops the
+  chat list (the user's own first with a +, then unseen ones ringed); the viewer goes through
+  them (tap or ←/→, hold or Space to pause), marks them seen (WhatsApp's receipt goes only with
+  read receipts on, which the library leaves to us), and answers them (a reply in the author's
+  chat quoting the update, as WhatsApp does) or reacts. The user's own show who saw them (and
+  their reactions) and can be deleted for everyone they went to. Posting (text on a colour with a
+  font, or a photo or video with a caption) goes to whoever the phone's status privacy names:
+  "My contacts" (the contacts the phone synced), "…except", or "Only share with"; close friends
+  and custom lists, or a setting the phone hasn't synced yet, can't be posted to from here.
+  Updates from before Estuary was linked aren't shown (history sync carries them; whatsapp-rust
+  doesn't read them).
+- **Channels** (`crates/whatsapp/src/channels.rs`, tables `channels` and `channel_posts`,
+  `chats.is_channel`): followed channels are chats of their own kind (`ChatSummary::is_channel`,
+  the Channels filter), read-only (a bar with Mute instead of the composer). Their newest posts
+  are fetched when followed or opened, older ones as the chat scrolls back; reactions and poll
+  votes go by a post's server id, and WhatsApp's counts (not who) show on posts, kept live while
+  the channel is open (its live updates, renewed as they run out). View counts come with fetched
+  posts only. Seeing posts isn't reported (no receipt for it in whatsapp-rust); channel posts
+  don't notify. Following is by link only: whatsapp-rust can't search WhatsApp's channel
+  directory. Channel info shows the description, followers, link, Mute and Unfollow.
 
 ### Storage and secrets
 
@@ -1322,8 +1388,9 @@ Not built yet, roughly in the planned order:
    "Privacy and updates").
 2. **WhatsApp without the always-on service:** Matrix uses push since 0.6.0, but WhatsApp doesn't
    push to linked devices, so WhatsApp accounts still keep a connection open.
-3. **WhatsApp Status and Channels (0.7):** viewing and posting stories; browsing, following and
-   reading channels.
+3. **WhatsApp Status and Channels, the rest:** both are in since 0.7.0, off by default (see
+   "WhatsApp Status and Channels" above); browsing WhatsApp's channel directory waits for
+   whatsapp-rust to offer it.
 4. **Calls, the rest:** Matrix calls and WhatsApp voice, video and group calls are in
    (experimental); what's missing is under Known limitations.
 5. **Android's own backup and device-to-device transfer** (the encrypted backup file, chat export
