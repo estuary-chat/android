@@ -9,7 +9,8 @@
 #                     computer you connect from is in
 #   MAC_VNC_PASSWORD  the screen-sharing password, up to 8 characters (VNC's own limit)
 # Then connect a VNC viewer (TigerVNC, RealVNC Viewer) to the address the "Connect now" step
-# shows, port 5900, with that password. Cancel the run to end it sooner.
+# shows (port 5900, the default: in TigerVNC the address alone, or address::5900), with that
+# password. Cancel the run to end it sooner.
 #
 # The screen is shared only inside your tailnet. GitHub's terms allow Actions only to develop and
 # test the app: keep sessions to that.
@@ -109,7 +110,7 @@ jobs:
           (( minutes <= 300 )) || minutes=300
           open -a /Applications/Estuary.app || echo "::warning::Estuary didn't start; open it from Applications"
           ip="$(tailscale ip -4 2>/dev/null | head -n 1 || true)"
-          echo "::notice::VNC viewer: ${ip:-$HOST}:5900 (machine $HOST in your tailnet), password MAC_VNC_PASSWORD. Open for $minutes minutes; cancel the run to end it sooner."
+          echo "::notice::VNC server: ${ip:-$HOST} (port 5900; in TigerVNC the address alone, or ${ip:-$HOST}::5900). Machine $HOST in your tailnet, password MAC_VNC_PASSWORD. Open for $minutes minutes; cancel the run to end it sooner."
           end=$(( $(date +%s) + minutes * 60 ))
           while [ "$(date +%s)" -lt "$end" ]; do
             echo "$(( (end - $(date +%s) + 59) / 60 )) minutes left"
