@@ -241,9 +241,11 @@ this computer's. Being separate, the two run side by side. The task classes live
    `-Pestuary.hostCoreCalls=false` it leaves out the desktop's call media (the core's
    `desktop-calls` feature, on by default; the code checks the `desktop_calls` cfg that
    `rust/core/build.rs` sets): the API is the same, so the bindings are too (checked byte for
-   byte), without LiveKit's build or what it needs. The release builds read the bindings from that.
+   byte), without LiveKit's build or what it needs.
 3. **`:bindings:uniffiBindgen`** runs the workspace's own `uniffi-bindgen` in library mode against
-   that library, and the generated `estuary_core.kt` becomes `:bindings`' common code, for Android
+   that library (or, in releases, the core they ship: `-Pestuary.desktopCore=release` reads the
+   release core, `-Pestuary.bindingsLibrary=<file>` any built one, such as the Android release
+   library; the same Kotlin, checked byte for byte on 2026-12-16), and the generated `estuary_core.kt` becomes `:bindings`' common code, for Android
    and the desktop alike. The core's API is the same on every platform (nothing exported depends on
    `target_os`), and UniFFI checks at load time that the bindings fit the library ("API checksum
    mismatch" otherwise). `rust/core/uniffi.toml` leaves out `android = true`, which would use
@@ -315,8 +317,9 @@ samples (`rust/core/src/api/audio.rs`):
 | `-Pestuary.abis=arm64-v8a` | Build only these ABIs (comma-separated; see `RUST_ANDROID_ABIS` in `buildSrc`) |
 | `estuary.cargo=/path/to/cargo` | Use this cargo. By default the build looks in `$CARGO_HOME/bin`, then `~/.cargo/bin`, then `PATH` |
 | `-Pestuary.rustProfile=dev` | Release builds only: build the Rust core with this Cargo profile instead of `release`. `dev` reuses the debug build's core, so a local release APK (to check R8 and other release-only behaviour) takes minutes instead of a fat-LTO build. Never for APKs that ship: CI always builds `release` |
-| `-Pestuary.desktopCore=release` | Desktop installers: bundle the core built in the `release` profile (`:bindings:cargoHostReleaseBuild`, fat LTO, slow) instead of the dev one. Installers that ship always use it |
-| `-Pestuary.hostCoreCalls=false` | Build the dev core for this computer (`:bindings:cargoHostBuild`) without the desktop's call media: quicker, and it needs none of LiveKit's tools, but a desktop app run on it can't make calls. For builds that only read the bindings from it: CI's Android and desktop releases |
+| `-Pestuary.desktopCore=release` | Desktop installers: bundle the core built in the `release` profile (`:bindings:cargoHostReleaseBuild`, fat LTO, slow) instead of the dev one, and read the bindings from it (no dev core is built). Installers that ship always use it |
+| `-Pestuary.bindingsLibrary=<file>` | Read the bindings from this built core (from the repository's root, or absolute; any platform's) instead of building one for this computer. CI's Android release passes its own release `libestuary_core.so`, copied out of the build first (a task can't read another's output without depending on it) |
+| `-Pestuary.hostCoreCalls=false` | Build the dev core for this computer (`:bindings:cargoHostBuild`) without the desktop's call media: quicker, and it needs none of LiveKit's tools, but a desktop app run on it can't make calls |
 
 By default only `arm64-v8a` is built (every current phone); add `armeabi-v7a` (32-bit phones) or
 `x86_64` (emulators) to `RUST_ANDROID_ABIS` if needed. When Android Studio deploys to a device, it
@@ -336,13 +339,14 @@ among the app's resources (`app/resources/`, where `Main.kt` points JNA). The ve
 Android app's `versionName`; the icons are rendered from `desktop/src/main/resources/estuary.svg` at
 build time (`desktopIcons`, Skia; nothing binary committed). Windows installs per user (no
 administrator); its upgrade UUID in `desktop/build.gradle.kts` must never change. The CPU is the
-build machine's: x64 installers come from an x64 machine. macOS (experimental, since releases
-after 0.7.0): `createDistributable` on a Mac, then the app ad-hoc signed as a whole (`codesign
---deep --sign -`: Apple silicon runs only signed code; there's no Apple Developer ID, so it isn't
-notarised and macOS asks once to allow it, System Settings › Privacy & Security › Open Anyway)
-and put in a DMG with `hdiutil`, by the release workflow (Apple silicon only) and by
+build machine's: x64 installers come from an x64 machine. macOS (experimental, since
+0.7.1): `createDistributable` on a Mac, then the app ad-hoc signed as a whole (`codesign
+--deep --sign -`: Apple silicon runs only signed code; macOS asks once to allow an app signed this
+way, System Settings › Privacy & Security › Open Anyway; it won't be notarised, which needs a paid
+Apple developer account) and put in a DMG with `hdiutil`, by the release workflow (Apple silicon only) and by
 `macos.yml` for tries. jpackage refuses a Mac app version starting with 0, so until 1.0 the
-bundle's version is `1.0.<versionCode>`. The Mac core has no call media yet.
+bundle's version is `1.0.<versionCode>`. Its Info.plist carries the microphone's and camera's
+usage text (`desktop/build.gradle.kts`): macOS ends an app that opens either without it.
 Building on Linux needs ALSA's headers (`libasound2-dev`, for the core's call audio),
 `pkg-config`, CMake, libclang (`libclang-dev`: the camera's V4L2 bindings are generated with
 bindgen), clang 21 or later and GLib's headers (`libglib2.0-dev`: LiveKit's WebRTC is built
@@ -357,14 +361,16 @@ first, and the core, bound in full when it loads (Rust's default), wouldn't load
 Compose's packaging tasks don't count the app's resources as an input (`appResourcesDir` is
 `@Internal` in Compose 1.12), so `desktop/build.gradle.kts` names the bundled core as one: before,
 a rebuilt core alone left the old one in the installers.
-`.github/workflows/release.yml` builds the Windows and Linux installers, x64 and arm64, with the
-release core, next to the Android release, from a version tag (pushed, or chosen by hand: the
-release environment gives its secrets only to tags matching v*). The MSI, EXE, DEB, RPM and
-AppImage files go into the GitHub release; the MSIX (Store identity) stays in the run's
+`.github/workflows/release.yml` builds the Windows and Linux installers, x64 and arm64, and the
+Mac DMG (arm64), with the release core, next to the Android release, from a version tag (pushed, or chosen by hand: the
+release environment gives its secrets only to tags matching v*). The MSI, EXE, DEB, RPM,
+AppImage and DMG files go into the GitHub release; the MSIX (Store identity) stays in the run's
 `desktop-windows-*` artifacts for the Microsoft Store. A failed desktop build doesn't hold back
-the Android release. Each job runs one Rust build at a time (the runners have 16 GB; the first
-Android run, with two at once, was killed): the bindings' core (`-Pestuary.hostCoreCalls=false`),
-then the release core, then the rest. A run for a release that exists builds only what it lacks
+the Android release. Each job builds one core, the release one, and reads the bindings from it;
+that build runs on its own before the rest (the runners have 16 GB; the first Android run, with
+two Rust builds at once, was killed). A push to the `macos` branch, or a run by hand from a
+branch, is a dry run: everything built as for a release, without the release environment's
+secrets (Android signed with a key made for the run, the desktop unsigned) and nothing published. A run for a release that exists builds only what it lacks
 (the `plan` job; Run workflow › builds chooses by hand), and publish keeps the files the release
 has: moving the tag to a fix rebuilds just the failed installers.
 jpackage makes the launcher and the EXE installer from template executables in the JDK and
@@ -987,7 +993,13 @@ The call button in a chat's top bar (and "Call" as a chat-list swipe) works per 
     codec library, so nothing new to license and no clashing symbols. LiveKit's Linux builds
     rename every symbol of that FFmpeg `LK_<name>` (llvm-objcopy in its
     `webrtc-sys/libwebrtc/build_linux.sh`, against a system FFmpeg), so on Linux the decoder shim
-    calls the renamed ones (`EST_FFMPEG_LK_PREFIX`); Windows' are plain.
+    calls the renamed ones (`EST_FFMPEG_LK_PREFIX`); Windows' are plain. On macOS that FFmpeg is
+    built without its H.264 decoder (the Mac build keeps FFmpeg's default "Chromium" branding),
+    so `h264_decoder_mac.c` decodes with the system's VideoToolbox instead (the same three
+    functions; Annex-B in, NV12 out, split to I420). macOS's camera is AVFoundation through
+    `camera_mac.m` (NV12 at 640×480, asking for permission the first time) instead of nokhwa,
+    whose macOS backend labels every frame grey; sharing the screen goes through ScreenCaptureKit,
+    with macOS's own picker, and macOS asks for Screen Recording itself.
   - **Ringing:** offers ring like Matrix calls (full screen, Answer/Decline, missed call), only
     when the WhatsApp app isn't installed unless "Ring here too" is on. Ringing stops when the
     caller gives up or another of your devices answers or declines. Estuary asks once at start to
@@ -1427,7 +1439,7 @@ Not built yet, roughly in the planned order:
    as centred dialogs instead of sheets, right-click doing what a long press does (a message's
    actions, a chat's options, a tab's account filter), a bar of quick reactions, reply and more
    over the message the mouse is on, and ↑/↓ and Enter through the composer's suggestions.
-   macOS is experimental (a DMG for Apple silicon, not notarised, no calls yet).
+   macOS is experimental (a DMG for Apple silicon, ad-hoc signed).
    Still to do: Linux location (GeoClue); the AppImage and the MSIX are built but not yet
    tried on a clean machine.
 
@@ -1448,8 +1460,7 @@ Later:
   sending (it stutters); videos and GIFs on Linux need GStreamer's codecs
   (`gstreamer1.0-libav`, `gstreamer1.0-plugins-good`), which the packages don't ask for yet
   (Compose's DSL can't declare package dependencies), so say so in the app or the docs;
-  location on Linux (GeoClue); macOS: calls, notarisation (needs an Apple Developer ID), Intel
-  Macs.
+  location on Linux (GeoClue); Intel Macs.
 
 ## Troubleshooting
 

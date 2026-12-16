@@ -44,14 +44,16 @@ keyAlias=$KEY_ALIAS
 keyPassword=$KEY_PASSWORD
 EOF
 
-# The image's Gradle (the wrapper's version), so nothing is downloaded for it. One Rust build at a
-# time (the runner has 16 GB, which two at once can run out of): the core for this computer that
-# the bindings are read from, without the desktop's call media (the same bindings; this image
-# can't build LiveKit's WebRTC), then the Android core with fat LTO, then the app.
-build() { gradle --no-daemon --console=plain -Pestuary.hostCoreCalls=false "$@"; }
-build :bindings:uniffiBindgen
+# The image's Gradle (the wrapper's version), so nothing is downloaded for it. One Rust build: the
+# Android core with fat LTO, on its own first (Gradle runs tasks side by side, and the runner's
+# 16 GB can run out with the Kotlin compiler beside it). The Kotlin bindings are read from that
+# same library (UniFFI reads Android's ELF as well as this computer's), copied out of the build so
+# the bindings task doesn't read another task's output; so no core is built for this computer.
+build() { gradle --no-daemon --console=plain "$@"; }
 build :android:cargoNdkBuildRelease
-build :android:assembleRelease :android:bundleRelease
+rm -rf build/bindings-core && mkdir -p build/bindings-core
+cp android/build/generated/jniLibs/cargoNdkBuildRelease/arm64-v8a/libestuary_core.so build/bindings-core/
+build -Pestuary.bindingsLibrary=build/bindings-core/libestuary_core.so :android:assembleRelease :android:bundleRelease
 rm -f keystore.properties keys/estuary-release.jks
 
 # Check the APK is signed with the release key.

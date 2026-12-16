@@ -45,8 +45,7 @@ jobs:
           java-version: '25'
           cache: gradle
 
-      # The pinned toolchain (with the Android targets rust-toolchain.toml lists, which rustup
-      # fetches too), then the crates and the build (rust/target/host, where Gradle builds the
+      # The pinned toolchain (only this computer's part, see below), then the crates and the build (rust/target/host, where Gradle builds the
       # core; it holds LiveKit's prebuilt WebRTC as well). Saved even when a step fails, so the
       # next run starts from what this one built.
       - name: Restore the Rust toolchain
@@ -69,10 +68,15 @@ jobs:
             ~/.cargo/git/db
             rust/target/host
 
-      # Rust from rustup on the runner, at the version rust/rust-toolchain.toml pins.
+      # Rust from rustup on the runner, at the version rust/rust-toolchain.toml pins; only this
+      # computer's part (RUSTUP_TOOLCHAIN stands in for the file, whose Android targets this build
+      # doesn't need).
       - name: Rust toolchain
-        working-directory: rust
-        run: cargo --version
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
+          RUSTUP_TOOLCHAIN="$channel" cargo --version
 
       # The call media on its own first: quick to build, and its tests show on this Mac that
       # WebRTC starts, H.264 goes through OpenH264 and back through VideoToolbox, and the camera

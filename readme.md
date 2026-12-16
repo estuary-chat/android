@@ -12,7 +12,7 @@ over a Rust core, which does the networking and storage.
 
 ## Status
 
-Version 0.7.0 (version code 15), package `chat.estuary`, for arm64 phones with Android 12 or
+Version 0.7.1 (version code 16), package `chat.estuary`, for arm64 phones with Android 12 or
 later. The release notes of each version since 0.3.0 are in [changelog/](changelog/).
 
 - Matrix accounts need a homeserver with native sliding sync (MSC4186), which current Synapse and

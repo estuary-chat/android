@@ -1,6 +1,6 @@
 # Builds a release from a version tag (v0.6.1, …): when the tag is pushed, or by hand from the tag
 # (Actions › Release › Run workflow › Use workflow from › Tags › the tag; the release environment
-# lets only tags matching v* have its secrets, so a run from a branch is refused). The tag must
+# lets only tags matching v* have its secrets, so a run from a branch is a dry run, below). The tag must
 # match `versionName` in android/build.gradle.kts (v0.6.1 ↔ "0.6.1"), `versionCode` must have gone
 # up since the last release (Play refuses it otherwise), and changelog/<version>.md must exist: it
 # is the release's notes on GitHub and in the app ("what's new").
@@ -11,9 +11,9 @@
 #   another; the arm64 runners are free for public repositories): Windows MSI, EXE and MSIX, Linux
 #   DEB, RPM and AppImage, x64 and arm64. The MSIX carries Partner Center's identity and goes to the
 #   Microsoft Store (the run's desktop-windows-* artifacts), not into the release. macOS
-#   (experimental): a DMG for Apple silicon, ad-hoc signed and not notarised (there's no Apple
-#   Developer ID), so macOS asks people to allow it once (System Settings › Privacy & Security ›
-#   Open Anyway). It must still be running a minute after it starts, or it stays out.
+#   (experimental): a DMG for Apple silicon, ad-hoc signed, so macOS asks people to allow it once
+#   (System Settings › Privacy & Security › Open Anyway). It must still be running a minute after
+#   it starts, or it stays out.
 # - publish: the GitHub release for the tag, with the APK, the bundle, the MSI, EXE, DEB, RPM,
 #   AppImage and DMG files and their SHA-256 (SHA256SUMS). A desktop build that failed doesn't hold back
 #   the Android release: re-run it, or move the tag to a fix and push it again. A run for a release
@@ -34,16 +34,22 @@
 # decisions.md for the desktop's settings (locally the same names in .env).
 #
 # The Android build runs in the CI image (ci/Dockerfile; the "Build CI image" workflow makes it),
-# which brings the toolchains and most dependencies. Both jobs build their cores one after the
-# other (the bindings' quick one, then the release core with fat LTO): a runner has 16 GB, which
-# two Rust builds at once can run out of. Expect 30–60 minutes for Android, up to about 1.5 hours
-# for the desktop.
+# which brings the toolchains and most dependencies. Each build makes one core, the release one
+# with fat LTO, and the Kotlin bindings are read from it (bindings/build.gradle.kts): no second
+# Rust build just for them. Expect 30–60 minutes for Android, up to about 1.5 hours for the desktop.
+#
+# Dry run: a push to the macos branch, or a run by hand from a branch, builds everything as a
+# release would (or what "builds" picks), but without the release environment and its secrets, and
+# publishes nothing: Android is signed with a key made for the run (and checked against it), the
+# desktop installers are unsigned, and the files are collected as for a release. The builds are in
+# the run's artifacts.
 
 name: Release
 
 on:
   push:
     tags: ['v*']
+    branches: [macos] # a dry run (see above)
   workflow_dispatch:
     inputs:
       builds:
@@ -55,14 +61,17 @@ on:
 permissions:
   contents: read
 
+# A release runs to the end; a newer push to a branch replaces its dry run.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   # What to build. A pushed tag builds what its release lacks: everything for a new release; for
   # one that exists (the tag moved to a fix), only the builds whose files it hasn't got (publish
   # keeps the files it has). By hand, the builds chosen ("all" for the MSIX of a published release).
+  # A dry run (not from a version tag) is for the version the code has, and builds everything
+  # unless "builds" picks a part.
   plan:
     runs-on: ubuntu-24.04
     permissions:
@@ -70,16 +79,36 @@ jobs:
     outputs:
       android: ${{ steps.plan.outputs.android }}
       desktop: ${{ steps.plan.outputs.desktop }}
+      tag: ${{ steps.plan.outputs.tag }}
+      dry_run: ${{ steps.plan.outputs.dry_run }}
     steps:
+      # Only the file that has the version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: android/build.gradle.kts
+          sparse-checkout-cone-mode: false
+
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
           BUILDS: ${{ inputs.builds || 'missing' }}
         run: |
+          published=''
+          if [[ "$REF" == refs/tags/v* ]]; then
+            TAG="$REF_NAME"
+            dry_run=false
+            published="$(gh release view "$TAG" --json assets --jq '.assets[].name' 2> /dev/null || true)"
+          else
+            TAG="v$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' android/build.gradle.kts)"
+            dry_run=true
+            if [ "$BUILDS" = missing ]; then BUILDS=all; fi
+            echo "::notice::Dry run for $TAG: nothing is published"
+          fi
           VERSION="${TAG#v}"
-          published="$(gh release view "$TAG" --json assets --jq '.assets[].name' 2> /dev/null || true)"
           # wanted <build> <the file that shows the release has it>
           wanted() {
             case "$BUILDS" in
@@ -102,14 +131,19 @@ jobs:
           android=false
           if wanted android "Estuary-$VERSION.apk"; then android=true; fi
           echo "Builds ($BUILDS): android=$android, desktop=$(jq -r 'map(.name) | join(", ")' <<< "$desktop")"
-          echo "android=$android" >> "$GITHUB_OUTPUT"
-          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          {
+            echo "android=$android"
+            echo "desktop=$desktop"
+            echo "tag=$TAG"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
 
   android:
     needs: plan
     if: ${{ needs.plan.outputs.android == 'true' }}
     runs-on: ubuntu-24.04
-    environment: release
+    # The release environment (its secrets, and only tags may use it); none for a dry run.
+    environment: ${{ needs.plan.outputs.dry_run != 'true' && 'release' || '' }}
     permissions:
       contents: read
       packages: read # pull the build image
@@ -121,12 +155,6 @@ jobs:
       # The release key's certificate; a build signed with anything else is refused.
       EXPECTED_CERT_SHA256: dc32f0cb19a767af7dcdbd868034bff61a3a7a2943564f9987a689129807678d
     steps:
-      - name: Run from a version tag
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: |
-          echo "::error::Run the release from its version tag: Run workflow › Use workflow from › Tags"
-          exit 1
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -151,8 +179,21 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ESTUARY_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ESTUARY_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ESTUARY_KEY_PASSWORD }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          DRY_RUN: ${{ needs.plan.outputs.dry_run }}
         run: |
+          if [ "$DRY_RUN" = true ]; then
+            # A key made for this run; the build is checked against it instead of the release key.
+            keytool="${JAVA_HOME:+$JAVA_HOME/bin/}keytool"
+            "$keytool" -genkeypair -keystore "$RUNNER_TEMP/dry-run.p12" -storetype PKCS12 \
+              -storepass dry-run -keypass dry-run -alias dry-run -keyalg RSA -keysize 2048 \
+              -validity 2 -dname 'CN=Estuary dry run' -noprompt
+            KEYSTORE_BASE64="$(base64 -w0 "$RUNNER_TEMP/dry-run.p12")"
+            KEYSTORE_PASSWORD=dry-run KEY_ALIAS=dry-run KEY_PASSWORD=dry-run
+            EXPECTED_CERT_SHA256="$("$keytool" -exportcert -keystore "$RUNNER_TEMP/dry-run.p12" \
+              -storepass dry-run -alias dry-run | sha256sum | cut -d ' ' -f 1)"
+            export KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD EXPECTED_CERT_SHA256
+          fi
           docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work \
             -e EXPECTED_CERT_SHA256 -e KEYSTORE_BASE64 -e KEYSTORE_PASSWORD -e KEY_ALIAS -e KEY_PASSWORD \
             "$BUILD_IMAGE" bash ci/release-build.sh "$TAG"
@@ -174,7 +215,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.desktop) }}
     runs-on: ${{ matrix.os }}
-    environment: release
+    environment: ${{ needs.plan.outputs.dry_run != 'true' && 'release' || '' }}
     permissions:
       contents: read
     timeout-minutes: 150
@@ -182,19 +223,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Run from a version tag
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: |
-          echo "::error::Run the release from its version tag: Run workflow › Use workflow from › Tags"
-          exit 1
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: The tag is the version
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           grep -q "versionName = \"${TAG#v}\"" android/build.gradle.kts \
             || { echo "::error::Tag $TAG doesn't match versionName in android/build.gradle.kts"; exit 1; }
@@ -252,15 +287,20 @@ jobs:
 
       # Rust comes from rustup on the runner, at the version rust/rust-toolchain.toml pins,
       # installed here before any build: two cargo runs that both find it missing install it at
-      # once, and the second install fails.
+      # once, and the second install fails. Only this computer's part of it: RUSTUP_TOOLCHAIN
+      # stands in for the file, whose Android targets a desktop build doesn't need.
       - name: Rust toolchain
-        working-directory: rust
-        run: cargo --version
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
+          RUSTUP_TOOLCHAIN="$channel" cargo --version
 
-      # The desktop build doesn't need an Android SDK (the Windows arm64 runner has none).
-      # One Rust build at a time (the runners have 16 GB): the core the bindings are read from
-      # (without the desktop's call media: the same bindings, in a fraction of the time), the
-      # release core the installers carry, then the app and its installers.
+      # The desktop build doesn't need an Android SDK (the Windows arm64 runner has none). One
+      # Rust build: the release core the installers carry, which the Kotlin bindings are read from
+      # too. It runs on its own first (Gradle runs tasks side by side, and a fat-LTO build of the
+      # core with the Kotlin compiler beside it can run out of a runner's 16 GB), then the app
+      # and its installers.
       - name: Build the installers
         env:
           TASKS: ${{ matrix.tasks }}
@@ -270,8 +310,7 @@ jobs:
           ESTUARY_SIGN_TIMESTAMP_URL: ${{ vars.ESTUARY_SIGN_TIMESTAMP_URL }}
         # Through bash: gradlew may lack its executable bit (committed from Windows).
         run: |
-          build() { bash ./gradlew --no-daemon -Pestuary.desktopCore=release -Pestuary.hostCoreCalls=false "$@"; }
-          build :bindings:uniffiBindgen
+          build() { bash ./gradlew --no-daemon -Pestuary.desktopCore=release "$@"; }
           build :bindings:cargoHostReleaseBuild
           build $TASKS
 
@@ -350,14 +389,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          DRY_RUN: ${{ needs.plan.outputs.dry_run }}
         run: |
           VERSION="${TAG#v}"
+          # A dry run collects as for a new release, whatever's published.
+          released() { [ "$DRY_RUN" != true ] && gh release view "$TAG" > /dev/null 2>&1; }
           mkdir -p dist
           if [ -d artifacts/android ]; then
             cp "artifacts/android/Estuary-$VERSION.apk" "artifacts/android/Estuary-$VERSION.aab" dist/
             cp artifacts/android/notes.md notes.md
-          elif ! gh release view "$TAG" > /dev/null 2>&1; then
+          elif ! released; then
             echo "::error::A new release needs the Android build: run with builds = missing or all"
             exit 1
           fi
@@ -380,7 +422,7 @@ jobs:
           # it already has: people may have downloaded them, and a rebuild isn't byte-for-byte the
           # same. Only files it lacks are added, and SHA256SUMS covers them all.
           mkdir -p published
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          if released; then
             gh release download "$TAG" --dir published
             rm -f published/SHA256SUMS
             cp published/* dist/ 2> /dev/null || true
@@ -390,10 +432,11 @@ jobs:
           cat dist/SHA256SUMS
 
       - name: Publish the release
+        if: ${{ needs.plan.outputs.dry_run != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
             new=()
