@@ -9,7 +9,8 @@
 #                     computer you connect from is in
 #   MAC_VNC_PASSWORD  the screen-sharing password, up to 8 characters (VNC's own limit)
 # Then connect a VNC viewer (TigerVNC, RealVNC Viewer) to the address the "Connect now" step
-# shows, port 5900, with that password. Cancel the run to end it sooner.
+# shows (port 5900, the default: in TigerVNC the address alone, or address::5900), with that
+# password. Cancel the run to end it sooner.
 #
 # The screen is shared only inside your tailnet. GitHub's terms allow Actions only to develop and
 # test the app: keep sessions to that.
@@ -75,22 +76,64 @@ jobs:
           hdiutil detach "$mount" > /dev/null
 
       # Screen Sharing for any VNC viewer, with the password (VNC's own authentication; the
-      # viewer needn't speak Apple's). No screen saver or sleep while it's in use.
+      # viewer needn't speak Apple's).
       - name: Share the screen
         env:
           VNC_PASSWORD: ${{ secrets.MAC_VNC_PASSWORD }}
         run: |
-          kickstart=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
+          rm=/System/Library/CoreServices/RemoteManagement
+          kickstart=$rm/ARDAgent.app/Contents/Resources/kickstart
           sudo "$kickstart" -activate -configure -allowAccessFor -allUsers -privs -all \
             -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "$VNC_PASSWORD" \
             -restart -agent -console > /dev/null
+          # Since macOS 12.1 kickstart can't give the screen-sharing agents the right to record
+          # the screen and to click and type (only MDM or System Settings can): viewers connect
+          # to a black screen. These runners let the permission database (TCC) say so directly,
+          # in the form GitHub's own image scripts use (configure-tccdb-macos.sh).
+          csrutil status || true
+          db="/Library/Application Support/com.apple.TCC/TCC.db"
+          now=$(date +%s)
+          grant() { # service, client, client type (0: bundle id, 1: path)
+            sudo sqlite3 "$db" "INSERT OR REPLACE INTO access VALUES('$1','$2',$3,2,4,1,NULL,NULL,0,'UNUSED',NULL,0,$now,NULL,NULL,'UNUSED',$now);" \
+              || echo "::warning::Couldn't grant $1 to $2"
+          }
+          for bundle in "$rm/ARDAgent.app" "$rm/screensharingd.bundle" "$rm/ScreensharingAgent.bundle"; do
+            [ -d "$bundle" ] || continue
+            id="$(defaults read "$bundle/Contents/Info" CFBundleIdentifier 2>/dev/null || true)"
+            exe="$bundle/Contents/MacOS/$(defaults read "$bundle/Contents/Info" CFBundleExecutable 2>/dev/null || true)"
+            for service in kTCCServiceScreenCapture kTCCServicePostEvent kTCCServiceAccessibility; do
+              if [ -n "$id" ]; then grant "$service" "$id" 0; fi
+              if [ -f "$exe" ]; then grant "$service" "$exe" 1; fi
+            done
+          done
+          sudo sqlite3 "$db" "SELECT service, client, auth_value FROM access WHERE client LIKE '%RemoteManagement%' OR client LIKE '%screensharing%' OR client LIKE '%RemoteDesktop%';" || true
+          sudo killall tccd 2>/dev/null || true
+          sudo "$kickstart" -restart -agent -console > /dev/null
+          # No screen saver or display sleep (caffeinate as well: virtual Macs ignore some of it).
           defaults -currentHost write com.apple.screensaver idleTime 0
           sudo pmset -a displaysleep 0 sleep 0 || true
+          nohup caffeinate -dimsu > /dev/null 2>&1 &
           for _ in $(seq 1 15); do
             sudo lsof -nP -iTCP:5900 -sTCP:LISTEN > /dev/null && break
             sleep 2
           done
-          sudo lsof -nP -iTCP:5900 -sTCP:LISTEN > /dev/null || { echo "::error::Screen Sharing isn't listening on port 5900"; exit 1; }
+          sudo lsof -nP -iTCP:5900 -sTCP:LISTEN || { echo "::error::Screen Sharing isn't listening on port 5900"; exit 1; }
+
+      # Estuary on screen before the (slow, on macOS) Tailscale step, and what the screen shows
+      # then: the welcome screen, nothing of anyone's (a download of the run, kept 3 days).
+      - name: Open Estuary
+        run: |
+          open -a /Applications/Estuary.app || echo "::warning::Estuary didn't start; open it from Applications"
+          sleep 20
+          mkdir -p session
+          screencapture -x session/screen.png || echo "::warning::No screenshot"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: session-screen
+          path: session
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Join Tailscale
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
@@ -98,7 +141,7 @@ jobs:
           authkey: ${{ secrets.TS_AUTHKEY }}
           hostname: estuary-mac-${{ github.run_number }}
 
-      # Estuary started, and the Mac kept for the time asked.
+      # The Mac kept for the time asked.
       - name: Connect now
         env:
           MINUTES: ${{ inputs.minutes }}
@@ -107,9 +150,8 @@ jobs:
           minutes="$MINUTES"
           [[ "$minutes" =~ ^[0-9]+$ ]] || minutes=60
           (( minutes <= 300 )) || minutes=300
-          open -a /Applications/Estuary.app || echo "::warning::Estuary didn't start; open it from Applications"
           ip="$(tailscale ip -4 2>/dev/null | head -n 1 || true)"
-          echo "::notice::VNC viewer: ${ip:-$HOST}:5900 (machine $HOST in your tailnet), password MAC_VNC_PASSWORD. Open for $minutes minutes; cancel the run to end it sooner."
+          echo "::notice::VNC server: ${ip:-$HOST} (port 5900; in TigerVNC the address alone, or ${ip:-$HOST}::5900). Machine $HOST in your tailnet, password MAC_VNC_PASSWORD. Open for $minutes minutes; cancel the run to end it sooner."
           end=$(( $(date +%s) + minutes * 60 ))
           while [ "$(date +%s)" -lt "$end" ]; do
             echo "$(( (end - $(date +%s) + 59) / 60 )) minutes left"
