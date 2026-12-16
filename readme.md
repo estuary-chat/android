@@ -34,7 +34,7 @@ The rest is under [Known limitations](decisions.md#known-limitations).
   scheduled messages, and translating messages with what the phone has.
 - **Chats and groups:** chat info, members and roles, invite links, Matrix room permissions and
   WhatsApp group settings.
-- **Calls (experimental):** Matrix calls that work with Element X and Element Call, and WhatsApp
+- **Calls:** Matrix calls that work with Element X and Element Call, and WhatsApp
   voice, video and group calls in Estuary, or handed to WhatsApp or the phone app.
 - **Notifications** with direct reply and bubbles. Matrix can use push (Firebase or UnifiedPush);
   WhatsApp keeps a connection open in the background.
@@ -47,7 +47,7 @@ The rest is under [Known limitations](decisions.md#known-limitations).
 
 - **Google Play:** <https://play.google.com/store/apps/details?id=chat.estuary>
 - **GitHub releases:** <https://github.com/estuary-chat/app/releases>, with the signed APK, the
-  desktop installers (Windows and Linux; macOS for Apple silicon, experimental) and their SHA-256
+  desktop installers (Windows, Linux, and macOS for Apple silicon) and their SHA-256
   checksums.
 
 Both are signed with the same key, so either can update the other. The APK doesn't update itself:

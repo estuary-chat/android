@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 object Calls {
 
     /**
-     * Whether [chat] can be called: Matrix rooms while Matrix calls are on (experimental), direct
+     * Whether [chat] can be called: Matrix rooms while Matrix calls are on, direct
      * WhatsApp chats, and WhatsApp groups while WhatsApp calls are made in Estuary.
      */
     fun canCall(app: EstuaryApplication, chat: ChatRef, isDirect: Boolean): Boolean = when (chat.network) {

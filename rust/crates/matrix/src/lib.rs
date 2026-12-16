@@ -275,6 +275,16 @@ fn shown_event(
         AnyMessageLikeEventContent, AnySyncTimelineEvent,
         room::message::{MessageType, Relation},
     };
+    // Call membership is state (one per member's device, renewed while they're in the call),
+    // which the SDK shows like any unknown state change: "org.matrix.msc3401.call.member
+    // changed", over and over. Message events of these kinds are matched below; "call started"
+    // notices (m.rtc.notification) are messages the SDK shows and stay.
+    if let AnySyncTimelineEvent::State(state) = event {
+        let event_type = state.event_type().to_string();
+        if UNSHOWN_TYPES.iter().any(|unshown| event_type.starts_with(unshown)) {
+            return false;
+        }
+    }
     if matrix_sdk_ui::timeline::default_event_filter(event, rules) {
         return true;
     }
@@ -1866,5 +1876,34 @@ async fn watch_session(client: Client, account: AccountHandle, keys: Arc<StoreKe
             }
             Err(RecvError::Closed) => return,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::ruma::{events::AnySyncTimelineEvent, room_version_rules::RoomVersionRules};
+    use serde_json::json;
+
+    fn shown(event: serde_json::Value) -> bool {
+        let event: AnySyncTimelineEvent = serde_json::from_value(event).expect("an event");
+        super::shown_event(&event, &RoomVersionRules::V11)
+    }
+
+    fn state(event_type: &str, content: serde_json::Value) -> serde_json::Value {
+        json!({
+            "type": event_type, "state_key": "_@alice:example.org_DEVICE", "content": content,
+            "event_id": "$state", "sender": "@alice:example.org", "origin_server_ts": 1,
+        })
+    }
+
+    /// Calls' membership state stays off the timeline; other state changes don't.
+    #[test]
+    fn call_membership_is_not_shown() {
+        assert!(!shown(state("org.matrix.msc3401.call.member", json!({ "application": "m.call" }))));
+        assert!(!shown(state("m.rtc.member", json!({}))));
+        assert!(!shown(state("m.call.member", json!({}))));
+        let mut name = state("m.room.name", json!({ "name": "Family" }));
+        name["state_key"] = json!("");
+        assert!(shown(name));
     }
 }

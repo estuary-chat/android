@@ -335,8 +335,7 @@ among the app's resources (`app/resources/`, where `Main.kt` points JNA). The ve
 Android app's `versionName`; the icons are rendered from `desktop/src/main/resources/estuary.svg` at
 build time (`desktopIcons`, Skia; nothing binary committed). Windows installs per user (no
 administrator); its upgrade UUID in `desktop/build.gradle.kts` must never change. The CPU is the
-build machine's: x64 installers come from an x64 machine. macOS (experimental, since
-0.7.1): `createDistributable` on a Mac, then the app signed as a whole (`codesign --deep`: Apple
+build machine's: x64 installers come from an x64 machine. macOS (since 0.7.1): `createDistributable` on a Mac, then the app signed as a whole (`codesign --deep`: Apple
 silicon runs only signed code) and put in a DMG with `hdiutil`, by the release workflow (Apple
 silicon only) and by `macos.yml` for tries. Releases are signed with Estuary's own self-signed
 certificate (the `MAC_SIGNING_P12` secret): macOS matches an app's Keychain access and its
@@ -376,8 +375,8 @@ AppImage and DMG files go into the GitHub release; the MSIX (Store identity) sta
 `desktop-windows-*` artifacts for the Microsoft Store. A failed desktop build doesn't hold back
 the Android release. Each job builds one core, the release one, and reads the bindings from it;
 that build runs on its own before the rest (the runners have 16 GB; the first Android run, with
-two Rust builds at once, was killed). A push to the `macos` branch, or a run by hand from a
-branch, is a dry run: everything built as for a release, without the release environment's
+two Rust builds at once, was killed). A run by hand from a branch (Run workflow › Use workflow
+from › the branch) is a dry run: everything built as for a release, without the release environment's
 secrets (Android signed with a key made for the run, the desktop unsigned) and nothing published. A run for a release that exists builds only what it lacks
 (the `plan` job; Run workflow › builds chooses by hand), and publish keeps the files the release
 has: moving the tag to a fix rebuilds just the failed installers.
@@ -878,8 +877,8 @@ usage-numbers choice and random ID, downloaded updates, their notification chann
 
 The call button in a chat's top bar (and "Call" as a chat-list swipe) works per network:
 
-- **Matrix: MatrixRTC calls, compatible with Element X and Element Call** (experimental, on by
-  default; Settings › Preferences › Calls). Voice, video and screen sharing; rooms with a call
+- **Matrix: MatrixRTC calls, compatible with Element X and Element Call** (on by default;
+  Settings › Preferences › Calls). Voice, video and screen sharing; rooms with a call
   going on (from their call memberships, looked at after every sync) show a join button in the
   chat list. Estuary doesn't use Element Call (AGPL-3.0, and it would mean loading
   someone's web app): the Rust core does the Matrix side (`rust/crates/matrix/src/calls.rs`) and the app
@@ -944,7 +943,7 @@ The call button in a chat's top bar (and "Call" as a chat-list swipe) works per 
     Windows SDK 10.0.26100: with an older SDK, `CL=-DNTDDI_WIN11_GE=0x0A000010` (set there too)
     stands in. Its licence notices (FFmpeg's LGPL-2.1 among them, for H.264) are in the desktop
     app's licence list.
-- **WhatsApp in Estuary (experimental, the default):** Preferences › Calls › WhatsApp calls (In
+- **WhatsApp in Estuary (the default):** Preferences › Calls › WhatsApp calls (In
   Estuary; switching back to it from another choice shows a warning: these calls don't look exactly
   like the official apps', Opus instead of WhatsApp's own MLOW codec, which WhatsApp could notice).
   Voice and video calls with one person, made and answered on the same call screen as Matrix
@@ -1178,6 +1177,26 @@ store through `rustls-platform-verifier`, which calls into the JVM:
 - **Sessions** are saved (encrypted) after sign-in and every token refresh, restored at startup
   without network access, and deleted on sign-out or when the server revokes them.
 
+### Matrix sending
+
+- **Encrypted rooms get ready while the user types.** Before an encrypted send, matrix-sdk syncs
+  the room's members, queries device lists it doesn't know or that changed, claims one-time keys
+  and makes Olm sessions, and shares the room key with every device. In a big room (a 1,000-member
+  group) that is most of a send's time whenever it has work: after the room key rotates (every
+  100 messages or a week by default, and when someone leaves) or devices change. So the timeline
+  does it in the background when the composer reports typing (`MatrixTimeline::prepare_encryption`
+  from `set_typing(true)`, `rust/crates/matrix/src/timeline.rs`): one run at a time, at most every
+  30 s per room, whether or not the user sends typing notices (nothing goes to the room), and the
+  send finds it done (matrix-sdk dedupes a send against a sharing in progress). It logs the time
+  only when it took over a second.
+- **Patched library:** matrix-sdk keeps that step private (`preshare_room_key`, with an upstream
+  TODO to expose it for this), so it comes from our fork,
+  [estuary-chat/matrix-rust-sdk](https://github.com/estuary-chat/matrix-rust-sdk), branch
+  `estuary-0.20`: upstream's matrix-sdk-0.20.0 release commit (bc1c5da) plus one commit of ours
+  (18f9f99) adding `Room::prepare_encryption`, which runs what a send runs first. Not sent upstream.
+  `rust/Cargo.toml`'s `[patch.crates-io]` points every matrix-sdk crate at that commit. Once a
+  release exposes an equivalent, drop the fork.
+
 ### WhatsApp
 
 - **Linking:** whatsapp-rust connects as a linked device ("Chrome (Android)" in the phone's list).
@@ -1281,7 +1300,7 @@ already resolves, so nothing is compiled twice):
 
 | Crate | Version | License |
 |---|---|---|
-| matrix-sdk, matrix-sdk-ui, matrix-sdk-base (identity states) | 0.20.0 | Apache-2.0 |
+| matrix-sdk, matrix-sdk-ui, matrix-sdk-base (identity states) | 0.20.0 (our fork's `estuary-0.20` branch, see `rust/Cargo.toml`) | Apache-2.0 |
 | whatsapp-rust, whatsapp-rust-sqlite-storage (+ wacore, waproto, tokio transport) | 0.8.0 (our fork's `estuary-0.8` branch, see `rust/Cargo.toml`) | MIT |
 | diesel, diesel_migrations (via the WhatsApp store) | 2.4.0 | MIT OR Apache-2.0 |
 | buffa (WhatsApp protobuf runtime, transitive) | 0.9.2 | Apache-2.0 |
@@ -1414,12 +1433,12 @@ Compose 1.12 and run on 1.13 unchanged.
   open by link), sharing your own WhatsApp live location (phone only).
 - **Advanced Chat Privacy** (WhatsApp): not honoured yet. Chats where someone turned it on can
   still be exported and their media still downloads automatically.
-- **Calls:** Matrix calls are experimental. They need the homeserver to name a LiveKit server and
+- **Calls:** Matrix calls need the homeserver to name a LiveKit server and
   the room to let you "Start or join calls"; keys aren't rotated when someone leaves; a call that
   rings keeps ringing until its time is up when answered on another of your devices. Legacy
   one-to-one Matrix calls (`m.call.*`) aren't supported (Element X doesn't take them either).
-  WhatsApp calls in Estuary are experimental (voice or video, one person or a group; a shared
-  screen shows as video); otherwise they happen in WhatsApp or the phone app.
+  WhatsApp calls in Estuary cover voice and video, with one person or a group (a shared screen
+  shows as video); otherwise they happen in WhatsApp or the phone app.
 - **Search:** Matrix messages are searchable once they reached the device (see [Message search](#message-search)). Languages
   written without spaces (Chinese, Japanese, Thai) only match at the start of a run of text.
 
@@ -1434,8 +1453,8 @@ Not built yet, roughly in the planned order:
 3. **WhatsApp Status and Channels, the rest:** both are in since 0.7.0, off by default (see
    "WhatsApp Status and Channels" above); browsing WhatsApp's channel directory waits for
    whatsapp-rust to offer it.
-4. **Calls, the rest:** Matrix calls and WhatsApp voice, video and group calls are in
-   (experimental); what's missing is under Known limitations.
+4. **Calls, the rest:** Matrix calls and WhatsApp voice, video and group calls are in; what's
+   missing is under Known limitations.
 5. **Android's own backup and device-to-device transfer** (the encrypted backup file, chat export
    and storage management are done).
 6. **The desktop app (in progress):** done so far: Windows and Linux installers, the store key
@@ -1447,7 +1466,7 @@ Not built yet, roughly in the planned order:
    as centred dialogs instead of sheets, right-click doing what a long press does (a message's
    actions, a chat's options, a tab's account filter), a bar of quick reactions, reply and more
    over the message the mouse is on, and ↑/↓ and Enter through the composer's suggestions.
-   macOS is experimental (a DMG for Apple silicon, ad-hoc signed).
+   macOS: a DMG for Apple silicon, signed with Estuary's own certificate.
    Still to do: Linux location (GeoClue); the AppImage and the MSIX are built but not yet
    tried on a clean machine.
 

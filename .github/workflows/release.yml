@@ -10,8 +10,8 @@
 # - desktop: the installers, each built on the system and CPU it's for (jpackage can't build for
 #   another; the arm64 runners are free for public repositories): Windows MSI, EXE and MSIX, Linux
 #   DEB, RPM and AppImage, x64 and arm64. The MSIX carries Partner Center's identity and goes to the
-#   Microsoft Store (the run's desktop-windows-* artifacts), not into the release. macOS
-#   (experimental): a DMG for Apple silicon, signed with Estuary's self-signed certificate (not
+#   Microsoft Store (the run's desktop-windows-* artifacts), not into the release. macOS: a DMG
+#   for Apple silicon, signed with Estuary's self-signed certificate (not
 #   notarised), so macOS asks people to allow it once (System Settings › Privacy & Security ›
 #   Open Anyway). It must still be running a minute after
 #   it starts, or it stays out.
@@ -43,8 +43,8 @@
 # with fat LTO, and the Kotlin bindings are read from it (bindings/build.gradle.kts): no second
 # Rust build just for them. Expect 30–60 minutes for Android, up to about 1.5 hours for the desktop.
 #
-# Dry run: a push to the macos branch, or a run by hand from a branch, builds everything as a
-# release would (or what "builds" picks), but without the release environment and its secrets, and
+# Dry run: a run by hand from a branch (Run workflow › Use workflow from › the branch) builds
+# everything as a release would (or what "builds" picks), but without the release environment and its secrets, and
 # publishes nothing: Android is signed with a key made for the run (and checked against it), the
 # desktop installers are unsigned, and the files are collected as for a release. The builds are in
 # the run's artifacts.
@@ -54,7 +54,6 @@ name: Release
 on:
   push:
     tags: ['v*']
-    branches: [macos] # a dry run (see above)
   workflow_dispatch:
     inputs:
       builds:
@@ -66,7 +65,7 @@ on:
 permissions:
   contents: read
 
-# A release runs to the end; a newer push to a branch replaces its dry run.
+# A release runs to the end; a newer dry run from the same branch replaces the one going.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}

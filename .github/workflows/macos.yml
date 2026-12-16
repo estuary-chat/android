@@ -1,4 +1,4 @@
-# Builds the Mac app (Apple Silicon) to try, from the macos branch or by hand: the call media's
+# Builds the Mac app (Apple Silicon) to try, by hand (Run workflow, from any branch): the call media's
 # tests first (WebRTC, the H.264 encoder and VideoToolbox decoder, the camera list), then a debug
 # build, ad-hoc signed, as a DMG, started once on the runner to see that it opens. Nothing is
 # published; the run's artifacts hold the DMG and what the test run saw (a screenshot, the app's
@@ -15,8 +15,6 @@
 name: macOS
 
 on:
-  push:
-    branches: [macos]
   workflow_dispatch:
 
 permissions:
