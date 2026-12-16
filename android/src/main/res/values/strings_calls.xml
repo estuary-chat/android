@@ -24,8 +24,4 @@
     <string name="call_channel_ringing">Incoming calls</string>
     <string name="call_channel_calls">Calls started and missed</string>
     <string name="call_ongoing_channel">Ongoing call</string>
-
-    <string name="prefs_whatsapp_calls">WhatsApp calls</string>
-    <string name="prefs_whatsapp_calls_estuary">In Estuary</string>
-    <string name="prefs_whatsapp_calls_summary_estuary">Experimental: voice and video calls with people and groups, made and answered in Estuary</string>
 </resources>

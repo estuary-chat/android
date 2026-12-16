@@ -3,6 +3,7 @@ package chat.estuary.platform
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.PlatformTextStyle
+import java.util.Locale
 
 /**
  * Where the character before [offset] in [text] starts: a whole character as the user sees it
@@ -24,7 +25,10 @@ expect fun canShowEmoji(emoji: String): Boolean
 expect fun unicodeName(codePoint: Int): String?
 
 /** Country [code]'s name in English and in the user's language ("Germany Deutschland"). */
-expect fun countryNames(code: String): String
+fun countryNames(code: String): String {
+    val country = Locale.Builder().setRegion(code).build()
+    return "${country.getDisplayCountry(Locale.ENGLISH)} ${country.displayCountry}"
+}
 
 /** Text drawn with the system's own emoji font (on Android: no EmojiCompat replacement). */
 expect val systemEmojiStyle: PlatformTextStyle?

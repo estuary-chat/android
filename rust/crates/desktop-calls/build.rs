@@ -1,11 +1,15 @@
 //! Compiles the H.264 shims (src/h264_encoder.cpp, src/h264_decoder.c) against the headers of
 //! LiveKit's prebuilt WebRTC, whose OpenH264 and FFmpeg they call: the same build webrtc-sys links.
+//! On macOS that WebRTC's FFmpeg has no H.264 decoder, so src/h264_decoder_mac.c decodes with the
+//! system's VideoToolbox instead, and src/camera_mac.m captures the camera (AVFoundation).
 
 use std::{env, path::PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-changed=src/h264_encoder.cpp");
     println!("cargo:rerun-if-changed=src/h264_decoder.c");
+    println!("cargo:rerun-if-changed=src/h264_decoder_mac.c");
+    println!("cargo:rerun-if-changed=src/camera_mac.m");
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default().as_str() {
         "aarch64" => "arm64",
@@ -15,6 +19,7 @@ fn main() {
     let ffmpeg_os = match os.as_str() {
         "windows" => "win",
         "linux" => "linux",
+        "macos" => "mac",
         other => panic!("no H.264 shims for {other}"),
     };
     // Downloads it unless webrtc-sys already has (the same folder, locked while it downloads).
@@ -28,6 +33,22 @@ fn main() {
         .include(third_party.join("openh264/src/codec/api/wels"))
         .warnings(false)
         .compile("estuary_h264_encoder");
+
+    if os == "macos" {
+        cc::Build::new()
+            .file("src/h264_decoder_mac.c")
+            .warnings(false)
+            .compile("estuary_h264_decoder");
+        cc::Build::new()
+            .file("src/camera_mac.m")
+            .flag("-fobjc-arc")
+            .warnings(false)
+            .compile("estuary_camera");
+        for framework in ["VideoToolbox", "CoreMedia", "CoreVideo", "CoreFoundation", "AVFoundation", "Foundation"] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+        return;
+    }
 
     let mut decoder = cc::Build::new();
     decoder

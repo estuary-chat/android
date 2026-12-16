@@ -13,10 +13,6 @@ android/build/
 bindings/build/
 buildSrc/build/
 buildSrc/.gradle/
-server/node_modules/
-server/dist/
-server/data/
-README.pdf
 output.zip
 dist/
 *.apk

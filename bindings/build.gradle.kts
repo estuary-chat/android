@@ -25,13 +25,8 @@ val rustWorkspace = rustWorkspaceDir()
 val rustSources = rustWorkspaceSources()
 val hostLibrary = hostLibraryFileName("estuary_core")
 
-// The core for this computer, in the dev profile: what the bindings are read from, and what the
-// desktop tests load. Its own target directory, so it runs alongside the Android build.
-// -Pestuary.hostCoreCalls=false builds it without the desktop's call media (the core's
-// desktop-calls feature): the same API, so the same bindings, without LiveKit's build and what it
-// needs (clang 21, ALSA, GLib, V4L). The release builds (CI) read the bindings from that; a
-// desktop app run on that core can't make calls.
-val hostCoreCalls = providers.gradleProperty("estuary.hostCoreCalls").map { it != "false" }.orElse(true)
+// The core for this computer, in the dev profile: what the bindings are read from locally, and what
+// the desktop tests load. Its own target directory, so it runs alongside the Android build.
 val cargoHostBuild = tasks.register<CargoHostBuildTask>("cargoHostBuild") {
     group = "rust"
     description = "Builds the Rust core for this computer."
@@ -41,7 +36,6 @@ val cargoHostBuild = tasks.register<CargoHostBuildTask>("cargoHostBuild") {
     cargoPackage.set("estuary-core")
     cargoProfile.set("dev")
     locked.set(true)
-    defaultFeatures.set(hostCoreCalls)
     libraryFileName.set(hostLibrary)
     outputDir.set(layout.buildDirectory.dir("rust/host"))
 }
@@ -49,7 +43,7 @@ val cargoHostBuild = tasks.register<CargoHostBuildTask>("cargoHostBuild") {
 // The same in the release profile, for the packaged desktop app (:desktop's package tasks with
 // -Pestuary.desktopCore=release; slow: fat LTO). Its own output directory: a running app built
 // from here keeps the dev one locked on Windows.
-tasks.register<CargoHostBuildTask>("cargoHostReleaseBuild") {
+val cargoHostReleaseBuild = tasks.register<CargoHostBuildTask>("cargoHostReleaseBuild") {
     group = "rust"
     description = "Builds the Rust core for this computer, optimised (release profile)."
     workspaceDir.set(rustWorkspace)
@@ -62,6 +56,17 @@ tasks.register<CargoHostBuildTask>("cargoHostReleaseBuild") {
     outputDir.set(layout.buildDirectory.dir("rust/host-release"))
 }
 
+// Which build of the core the bindings are read from. Every build exports the same API (dev or
+// release, any platform), so they're the same bindings (checked byte for byte):
+// - by default the dev-profile core above (local builds and the desktop tests);
+// - with -Pestuary.desktopCore=release, the release core the desktop installers carry, so a
+//   release builds the core once (release.yml's desktop builds);
+// - with -Pestuary.bindingsLibrary=<file> (from the repository's root, or absolute), a core built
+//   already, e.g. the Android app's release libestuary_core.so (ci/release-build.sh), so no core
+//   is built for this computer at all. Copy it out of the build first: a task reading another's
+//   output in the same build would need to depend on it.
+val desktopReleaseCore = providers.gradleProperty("estuary.desktopCore").map { it == "release" }.getOrElse(false)
+val bindingsLibrary = providers.gradleProperty("estuary.bindingsLibrary").orNull?.let { rootDir.resolve(it) }
 val uniffiBindgen = tasks.register<UniffiBindgenTask>("uniffiBindgen") {
     group = "rust"
     description = "Generates the Kotlin bindings for the Rust core."
@@ -69,8 +74,20 @@ val uniffiBindgen = tasks.register<UniffiBindgenTask>("uniffiBindgen") {
     sources.from(rustSources)
     cargoExecutable.set(rustCargo)
     locked.set(true)
-    libraryDir.set(cargoHostBuild.flatMap { it.outputDir })
-    libraryFileName.set(hostLibrary)
+    when {
+        bindingsLibrary != null -> {
+            libraryDir.set(bindingsLibrary.parentFile)
+            libraryFileName.set(bindingsLibrary.name)
+        }
+        desktopReleaseCore -> {
+            libraryDir.set(cargoHostReleaseBuild.flatMap { it.outputDir })
+            libraryFileName.set(hostLibrary)
+        }
+        else -> {
+            libraryDir.set(cargoHostBuild.flatMap { it.outputDir })
+            libraryFileName.set(hostLibrary)
+        }
+    }
     outputDir.set(layout.buildDirectory.dir("generated/uniffi"))
 }
 

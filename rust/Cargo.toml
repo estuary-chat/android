@@ -102,10 +102,11 @@ tokio = { version = "=1.54.1", default-features = false }
 # Apache-2.0, with its prebuilt WebRTC (BSD-3-Clause and the notices of what it bundles, FFmpeg's
 # LGPL-2.1 among them). TLS through rustls with the system's roots, like the rest of the core.
 livekit = { version = "=0.13.0", default-features = false, features = ["native", "rustls-tls-native-roots"] }
-# Desktop WhatsApp calls: the microphone and speakers (WASAPI on Windows, ALSA on Linux), Apache-2.0.
+# Desktop WhatsApp calls: the microphone and speakers (WASAPI on Windows, ALSA on Linux, Core Audio
+# on macOS), Apache-2.0.
 cpal = "=0.18.2"
-# Desktop video calls: the camera (Media Foundation on Windows, V4L2 on Linux), Apache-2.0; raw
-# frames only (no MJPEG decoding, which would bring a C JPEG library).
+# Desktop video calls: the camera on Windows (Media Foundation) and Linux (V4L2), Apache-2.0; raw
+# frames only (macOS uses AVFoundation directly: crates/desktop-calls/src/camera_mac.m) (no MJPEG decoding, which would bring a C JPEG library).
 nokhwa = { version = "=0.10.11", default-features = false }
 # Building crates/desktop-calls' H.264 shims against the prebuilt WebRTC's headers: the versions
 # webrtc-sys already builds with.
@@ -151,6 +152,22 @@ wacore-derive = { git = "https://github.com/estuary-chat/whatsapp-rust.git", rev
 wacore-libsignal = { git = "https://github.com/estuary-chat/whatsapp-rust.git", rev = "0432a35ada468c6d554af47470ce5ed1e87ae8db" }
 wacore-noise = { git = "https://github.com/estuary-chat/whatsapp-rust.git", rev = "0432a35ada468c6d554af47470ce5ed1e87ae8db" }
 waproto = { git = "https://github.com/estuary-chat/whatsapp-rust.git", rev = "0432a35ada468c6d554af47470ce5ed1e87ae8db" }
+# matrix-sdk 0.20.0 with one addition, from our fork's `estuary-0.20` branch (upstream's
+# matrix-sdk-0.20.0 release commit, bc1c5da, plus ours; not sent upstream):
+# - 18f9f99: `Room::prepare_encryption`, public: what sending an encrypted message does first
+#   (sync the members, query outdated device lists, make Olm sessions, share the room key), so
+#   the app does it while the user types. In a big room that work is what made sending slow;
+#   upstream keeps `preshare_room_key` private, with a TODO to expose it for this.
+# Every matrix-sdk crate comes from that commit, as above. When a release has an equivalent:
+# bump the pins, delete these lines, and run `python tools/gen_licenses.py`.
+matrix-sdk = { git = "https://github.com/estuary-chat/matrix-rust-sdk.git", rev = "18f9f994b98e35e82aea10842cd2ccde057294d6" }
+matrix-sdk-base = { git = "https://github.com/estuary-chat/matrix-rust-sdk.git", rev = "18f9f994b98e35e82aea10842cd2ccde057294d6" }
+matrix-sdk-common = { git = "https://github.com/estuary-chat/matrix-rust-sdk.git", rev = "18f9f994b98e35e82aea10842cd2ccde057294d6" }
+matrix-sdk-crypto = { git = "https://github.com/estuary-chat/matrix-rust-sdk.git", rev = "18f9f994b98e35e82aea10842cd2ccde057294d6" }
+matrix-sdk-indexeddb = { git = "https://github.com/estuary-chat/matrix-rust-sdk.git", rev = "18f9f994b98e35e82aea10842cd2ccde057294d6" }
+matrix-sdk-sqlite = { git = "https://github.com/estuary-chat/matrix-rust-sdk.git", rev = "18f9f994b98e35e82aea10842cd2ccde057294d6" }
+matrix-sdk-store-encryption = { git = "https://github.com/estuary-chat/matrix-rust-sdk.git", rev = "18f9f994b98e35e82aea10842cd2ccde057294d6" }
+matrix-sdk-ui = { git = "https://github.com/estuary-chat/matrix-rust-sdk.git", rev = "18f9f994b98e35e82aea10842cd2ccde057294d6" }
 
 # Debug APKs: our own crate stays unoptimised for debugging, but dependencies are
 # optimised so crypto, SQLite and sync code are not unusably slow on a phone.

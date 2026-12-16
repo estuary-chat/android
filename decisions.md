@@ -11,18 +11,17 @@ Estuary is, how to get it, the build prerequisites with a quick-start build, and
   (Windows, Linux, macOS; Compose Multiplatform on the JVM, in progress) in `desktop/`. What they
   share is in `shared/` (Kotlin Multiplatform). Code goes there by default; only what needs a
   platform's own APIs (or would be slower shared) stays in an app or behind a small
-  `expect`/`actual`. Its `commonMain` is kept ready for a future web (Kotlin/Wasm) build: no
-  JVM-only APIs (java.*, JNA, `synchronized`, `String.format`, `System.*`, `Dispatchers.IO`, …),
-  which Kotlin doesn't check while every target is a JVM, so the `webReadyCheck` task does, before
-  the module compiles. Code that is JVM by nature (files) goes in `jvmCommonMain`, shared by Android
-  and the desktop. Screens get the app through `LocalApp` (`AppServices`: the core, preferences,
+  `expect`/`actual`. Both apps run on the JVM, so `commonMain` uses JDK APIs (files, java.time,
+  java.security) directly. There is no web version, for good (2026-12-16): WhatsApp can't run
+  safely in a browser, and keeping shared code browser-ready cost more than it gave. Screens get
+  the app through `LocalApp` (`AppServices`: the core, preferences,
   appearance, app-wide requests such as a chat to open) and the system through its `Platform`
   (toasts, clipboard, share sheet; Android's own, an in-window toast on the desktop). Shared
-  strings can't be read synchronously outside composition (the web loads them asynchronously), so
-  text built outside a composable is a `UiText`, read with `text()` in a composable or `load()` in
+  strings can't be read synchronously outside composition (Compose resources load them with a
+  suspend call), so text built outside a composable is a `UiText`, read with `text()` in a composable or `load()` in
   a coroutine. Texts call the device Estuary runs on "this device" (phone or computer); "phone"
-  only means the phone WhatsApp itself runs on. Shared code uses the core's types by name (`ChatSummary`, `EstuaryCore`, …); a
-  web build would generate the same names from the same UniFFI metadata.
+  only means the phone WhatsApp itself runs on. Shared code uses the core's types by name
+  (`ChatSummary`, `EstuaryCore`, …).
 - **Core:** Rust, owning all networking, storage and business logic, in its own Cargo workspace,
   `rust/`: `rust/core/` (estuary-core, the library the apps load) and the crates it is built from
   in `rust/crates/` (shared base, Matrix, WhatsApp). See [Rust crates](#rust-crates).
@@ -76,8 +75,8 @@ bindings/               Gradle module :bindings (Kotlin Multiplatform), the Rust
                         NativePlatform (its JNI entry point), rustls-platform-verifier's Kotlin half,
                         and their R8 rules (consumer-rules.pro); jvmTest starts the core on the desktop
 shared/                 Gradle module :shared (Kotlin Multiplatform): what the Android and desktop
-                        apps share. commonMain (web-ready), jvmCommonMain (Android + desktop),
-                        androidMain / jvmMain; composeResources/: shared strings and icons
+                        apps share. commonMain (both apps), androidMain / jvmMain (what
+                        differs); composeResources/: shared strings and icons
                         (Res.string.…, package chat.estuary.resources) and the Quicksand font. So
                         far: CoreRuntime, the core's Flow adapters, OAuth settings, AppPrefs and
                         the appearance on a KeyValueStore, AppServices / AppRequests (what screens
@@ -108,7 +107,8 @@ desktop/                Gradle module :desktop, the desktop app (Compose for Des
                         notifications as the system's own (Nucleus; from the shared
                         MessageNotifier), the unread count on the taskbar icon, one instance per
                         data folder (a lock file; a second launch shows the first's window), data
-                        folders and store key (DPAPI on Windows, the keyring on Linux), chats in
+                        folders and store key (DPAPI on Windows, the keyring on Linux, the
+                        Keychain on macOS), chats in
                         windows of their own (a chat's top bar), the call window, starting with
                         the computer in the tray (installed app only: the per-user Run key on
                         Windows, an XDG autostart entry on Linux; `--background`), installers
@@ -236,13 +236,13 @@ this computer's. Being separate, the two run side by side. The task classes live
    `cargo ndk -t <abi>… -P <minSdk> -o <dir> build -p estuary-core --profile <dev|release>`
    and registers `<dir>` as a generated `jniLibs` source.
 2. **`:bindings:cargoHostBuild`** builds the core for this computer (dev profile, `--locked`):
-   `estuary_core.dll` / `libestuary_core.so` / `libestuary_core.dylib`. With
-   `-Pestuary.hostCoreCalls=false` it leaves out the desktop's call media (the core's
-   `desktop-calls` feature, on by default; the code checks the `desktop_calls` cfg that
-   `rust/core/build.rs` sets): the API is the same, so the bindings are too (checked byte for
-   byte), without LiveKit's build or what it needs. The release builds read the bindings from that.
+   `estuary_core.dll` / `libestuary_core.so` / `libestuary_core.dylib`, with the desktop's call
+   media (`rust/crates/desktop-calls`; the code checks the `desktop_calls` cfg that
+   `rust/core/build.rs` sets for Windows, Linux and macOS).
 3. **`:bindings:uniffiBindgen`** runs the workspace's own `uniffi-bindgen` in library mode against
-   that library, and the generated `estuary_core.kt` becomes `:bindings`' common code, for Android
+   that library (or, in releases, the core they ship: `-Pestuary.desktopCore=release` reads the
+   release core, `-Pestuary.bindingsLibrary=<file>` any built one, such as the Android release
+   library; the same Kotlin, checked byte for byte on 2026-12-16), and the generated `estuary_core.kt` becomes `:bindings`' common code, for Android
    and the desktop alike. The core's API is the same on every platform (nothing exported depends on
    `target_os`), and UniFFI checks at load time that the bindings fit the library ("API checksum
    mismatch" otherwise). `rust/core/uniffi.toml` leaves out `android = true`, which would use
@@ -314,8 +314,8 @@ samples (`rust/core/src/api/audio.rs`):
 | `-Pestuary.abis=arm64-v8a` | Build only these ABIs (comma-separated; see `RUST_ANDROID_ABIS` in `buildSrc`) |
 | `estuary.cargo=/path/to/cargo` | Use this cargo. By default the build looks in `$CARGO_HOME/bin`, then `~/.cargo/bin`, then `PATH` |
 | `-Pestuary.rustProfile=dev` | Release builds only: build the Rust core with this Cargo profile instead of `release`. `dev` reuses the debug build's core, so a local release APK (to check R8 and other release-only behaviour) takes minutes instead of a fat-LTO build. Never for APKs that ship: CI always builds `release` |
-| `-Pestuary.desktopCore=release` | Desktop installers: bundle the core built in the `release` profile (`:bindings:cargoHostReleaseBuild`, fat LTO, slow) instead of the dev one. Installers that ship always use it |
-| `-Pestuary.hostCoreCalls=false` | Build the dev core for this computer (`:bindings:cargoHostBuild`) without the desktop's call media: quicker, and it needs none of LiveKit's tools, but a desktop app run on it can't make calls. For builds that only read the bindings from it: CI's Android and desktop releases |
+| `-Pestuary.desktopCore=release` | Desktop installers: bundle the core built in the `release` profile (`:bindings:cargoHostReleaseBuild`, fat LTO, slow) instead of the dev one, and read the bindings from it (no dev core is built). Installers that ship always use it |
+| `-Pestuary.bindingsLibrary=<file>` | Read the bindings from this built core (from the repository's root, or absolute; any platform's) instead of building one for this computer. CI's Android release passes its own release `libestuary_core.so`, copied out of the build first (a task can't read another's output without depending on it) |
 
 By default only `arm64-v8a` is built (every current phone); add `armeabi-v7a` (32-bit phones) or
 `x86_64` (emulators) to `RUST_ANDROID_ABIS` if needed. When Android Studio deploys to a device, it
@@ -335,7 +335,25 @@ among the app's resources (`app/resources/`, where `Main.kt` points JNA). The ve
 Android app's `versionName`; the icons are rendered from `desktop/src/main/resources/estuary.svg` at
 build time (`desktopIcons`, Skia; nothing binary committed). Windows installs per user (no
 administrator); its upgrade UUID in `desktop/build.gradle.kts` must never change. The CPU is the
-build machine's: x64 installers come from an x64 machine. DMG waits for a decision on macOS.
+build machine's: x64 installers come from an x64 machine. macOS (since 0.7.1): `createDistributable` on a Mac, then the app signed as a whole (`codesign --deep`: Apple
+silicon runs only signed code) and put in a DMG with `hdiutil`, by the release workflow (Apple
+silicon only) and by `macos.yml` for tries. Releases are signed with Estuary's own self-signed
+certificate (the `MAC_SIGNING_P12` secret): macOS matches an app's Keychain access and its
+microphone, camera and Screen Recording permissions by its signature, so one identity in every
+release keeps them across updates, which an ad-hoc signature (a new one in every build; `macos.yml`'s
+tries) doesn't. It isn't notarised (that needs a paid Apple developer account), so macOS still
+asks once to allow each new download (System Settings › Privacy & Security › Open Anyway). The
+certificate, made once (Git Bash; keep the .p12 and its password, they're the identity):
+`MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:3072 -sha256 -days 7300 -nodes -subj
+"/CN=Estuary" -addext "keyUsage=critical,digitalSignature" -addext
+"extendedKeyUsage=critical,codeSigning" -addext "basicConstraints=critical,CA:false" -keyout
+estuary-mac.key -out estuary-mac.crt`, then `openssl pkcs12 -export -name Estuary -keypbe
+PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -inkey estuary-mac.key -in estuary-mac.crt -out
+estuary-mac.p12` (the older algorithms macOS's `security import` reads); the secret is the
+.p12 in base64. A new certificate is a new identity: Mac users would grant the permissions once
+more. jpackage refuses a Mac app version starting with 0, so until 1.0 the
+bundle's version is `1.0.<versionCode>`. Its Info.plist carries the microphone's and camera's
+usage text (`desktop/build.gradle.kts`): macOS ends an app that opens either without it.
 Building on Linux needs ALSA's headers (`libasound2-dev`, for the core's call audio),
 `pkg-config`, CMake, libclang (`libclang-dev`: the camera's V4L2 bindings are generated with
 bindgen), clang 21 or later and GLib's headers (`libglib2.0-dev`: LiveKit's WebRTC is built
@@ -350,14 +368,16 @@ first, and the core, bound in full when it loads (Rust's default), wouldn't load
 Compose's packaging tasks don't count the app's resources as an input (`appResourcesDir` is
 `@Internal` in Compose 1.12), so `desktop/build.gradle.kts` names the bundled core as one: before,
 a rebuilt core alone left the old one in the installers.
-`.github/workflows/release.yml` builds the Windows and Linux installers, x64 and arm64, with the
-release core, next to the Android release, from a version tag (pushed, or chosen by hand: the
-release environment gives its secrets only to tags matching v*). The MSI, EXE, DEB, RPM and
-AppImage files go into the GitHub release; the MSIX (Store identity) stays in the run's
+`.github/workflows/release.yml` builds the Windows and Linux installers, x64 and arm64, and the
+Mac DMG (arm64), with the release core, next to the Android release, from a version tag (pushed, or chosen by hand: the
+release environment gives its secrets only to tags matching v*). The MSI, EXE, DEB, RPM,
+AppImage and DMG files go into the GitHub release; the MSIX (Store identity) stays in the run's
 `desktop-windows-*` artifacts for the Microsoft Store. A failed desktop build doesn't hold back
-the Android release. Each job runs one Rust build at a time (the runners have 16 GB; the first
-Android run, with two at once, was killed): the bindings' core (`-Pestuary.hostCoreCalls=false`),
-then the release core, then the rest. A run for a release that exists builds only what it lacks
+the Android release. Each job builds one core, the release one, and reads the bindings from it;
+that build runs on its own before the rest (the runners have 16 GB; the first Android run, with
+two Rust builds at once, was killed). A run by hand from a branch (Run workflow › Use workflow
+from › the branch) is a dry run: everything built as for a release, without the release environment's
+secrets (Android signed with a key made for the run, the desktop unsigned) and nothing published. A run for a release that exists builds only what it lacks
 (the `plan` job; Run workflow › builds chooses by hand), and publish keeps the files the release
 has: moving the tag to a fix rebuilds just the failed installers.
 jpackage makes the launcher and the EXE installer from template executables in the JDK and
@@ -371,8 +391,7 @@ after jpackage and keeps the stale table (Windows doesn't read it to run the fil
 With `ESTUARY_SIGN_CERT` set, the launcher, the core, the MSI and the EXE must sign. The desktop's
 open-source notices are `desktop/src/main/resources/licenses.json` (`python tools/gen_licenses.py
 desktop`: the core's crates for the desktop targets, the JVM libraries the installers carry and the
-Java runtime). Still to do: the store key on macOS (the Keychain; until then the app doesn't start
-there).
+Java runtime).
 
 **AppImage** (`./gradlew :desktop:packageAppImageFile`, on Linux; `buildSrc/…/AppImageTask.kt`):
 Compose's `packageAppImage` makes only the folder, so the task adds AppRun, the .desktop entry and
@@ -435,7 +454,11 @@ that it's there), or, with no keyring on the session bus, in an owner-only file
 (`store-key.plain`), as browsers do. A key is made only on the first run: a keyring that's locked,
 gone or lost the key stops the start with a message instead, since a new key would leave the
 stored data unreadable (`desktop/…/LinuxStoreKey.kt`; `LinuxStoreKeyTest` runs on Linux, tried in
-WSL with and without gnome-keyring).
+WSL with and without gnome-keyring). macOS keeps it in the login Keychain as a generic password
+(service "Estuary store key", the data folder as the account; `store-key.keychain` records it;
+`desktop/…/MacStoreKey.kt`, the Security framework's SecKeychain calls through JNA), with the
+same rule: once there, a locked Keychain or a missing item is an error. Each newly signed (ad-hoc)
+build asks once for access to it.
 
 ### 16 KB page size
 
@@ -854,8 +877,8 @@ usage-numbers choice and random ID, downloaded updates, their notification chann
 
 The call button in a chat's top bar (and "Call" as a chat-list swipe) works per network:
 
-- **Matrix: MatrixRTC calls, compatible with Element X and Element Call** (experimental, on by
-  default; Settings › Preferences › Calls). Voice, video and screen sharing; rooms with a call
+- **Matrix: MatrixRTC calls, compatible with Element X and Element Call** (on by default;
+  Settings › Preferences › Calls). Voice, video and screen sharing; rooms with a call
   going on (from their call memberships, looked at after every sync) show a join button in the
   chat list. Estuary doesn't use Element Call (AGPL-3.0, and it would mean loading
   someone's web app): the Rust core does the Matrix side (`rust/crates/matrix/src/calls.rs`) and the app
@@ -920,7 +943,7 @@ The call button in a chat's top bar (and "Call" as a chat-list swipe) works per 
     Windows SDK 10.0.26100: with an older SDK, `CL=-DNTDDI_WIN11_GE=0x0A000010` (set there too)
     stands in. Its licence notices (FFmpeg's LGPL-2.1 among them, for H.264) are in the desktop
     app's licence list.
-- **WhatsApp in Estuary (experimental, the default):** Preferences › Calls › WhatsApp calls (In
+- **WhatsApp in Estuary (the default):** Preferences › Calls › WhatsApp calls (In
   Estuary; switching back to it from another choice shows a warning: these calls don't look exactly
   like the official apps', Opus instead of WhatsApp's own MLOW codec, which WhatsApp could notice).
   Voice and video calls with one person, made and answered on the same call screen as Matrix
@@ -977,7 +1000,13 @@ The call button in a chat's top bar (and "Call" as a chat-list swipe) works per 
     codec library, so nothing new to license and no clashing symbols. LiveKit's Linux builds
     rename every symbol of that FFmpeg `LK_<name>` (llvm-objcopy in its
     `webrtc-sys/libwebrtc/build_linux.sh`, against a system FFmpeg), so on Linux the decoder shim
-    calls the renamed ones (`EST_FFMPEG_LK_PREFIX`); Windows' are plain.
+    calls the renamed ones (`EST_FFMPEG_LK_PREFIX`); Windows' are plain. On macOS that FFmpeg is
+    built without its H.264 decoder (the Mac build keeps FFmpeg's default "Chromium" branding),
+    so `h264_decoder_mac.c` decodes with the system's VideoToolbox instead (the same three
+    functions; Annex-B in, NV12 out, split to I420). macOS's camera is AVFoundation through
+    `camera_mac.m` (NV12 at 640×480, asking for permission the first time) instead of nokhwa,
+    whose macOS backend labels every frame grey; sharing the screen goes through ScreenCaptureKit,
+    with macOS's own picker, and macOS asks for Screen Recording itself.
   - **Ringing:** offers ring like Matrix calls (full screen, Answer/Decline, missed call), only
     when the WhatsApp app isn't installed unless "Ring here too" is on. Ringing stops when the
     caller gives up or another of your devices answers or declines. Estuary asks once at start to
@@ -1059,7 +1088,7 @@ offers is used (no hand-built requests): `client.status()` and `client.newslette
   (STREAM: each nonce holds the chunk's number and whether it's the last) under a key PBKDF2-SHA256
   (600,000 rounds) makes of the user's passphrase. A restore is unpacked beside the current data,
   then put in place at the next start, before anything opens it, and the store key is wrapped
-  with the new phone's Keystore. The format is shared (`shared/src/jvmCommonMain/…/backup/
+  with the new phone's Keystore. The format is shared (`shared/src/commonMain/…/backup/
   BackupFile.kt`), so a backup moves between Android and the desktop both ways: the desktop
   (`desktop/…/DesktopBackup.kt`) seals the store key again with DPAPI or the keyring, keeps its
   settings as properties files under Android's store names (`app_prefs`, `appearance`, …), and
@@ -1147,6 +1176,26 @@ store through `rustls-platform-verifier`, which calls into the JVM:
   authorization grant (checked after scanning, with a clear message if not).
 - **Sessions** are saved (encrypted) after sign-in and every token refresh, restored at startup
   without network access, and deleted on sign-out or when the server revokes them.
+
+### Matrix sending
+
+- **Encrypted rooms get ready while the user types.** Before an encrypted send, matrix-sdk syncs
+  the room's members, queries device lists it doesn't know or that changed, claims one-time keys
+  and makes Olm sessions, and shares the room key with every device. In a big room (a 1,000-member
+  group) that is most of a send's time whenever it has work: after the room key rotates (every
+  100 messages or a week by default, and when someone leaves) or devices change. So the timeline
+  does it in the background when the composer reports typing (`MatrixTimeline::prepare_encryption`
+  from `set_typing(true)`, `rust/crates/matrix/src/timeline.rs`): one run at a time, at most every
+  30 s per room, whether or not the user sends typing notices (nothing goes to the room), and the
+  send finds it done (matrix-sdk dedupes a send against a sharing in progress). It logs the time
+  only when it took over a second.
+- **Patched library:** matrix-sdk keeps that step private (`preshare_room_key`, with an upstream
+  TODO to expose it for this), so it comes from our fork,
+  [estuary-chat/matrix-rust-sdk](https://github.com/estuary-chat/matrix-rust-sdk), branch
+  `estuary-0.20`: upstream's matrix-sdk-0.20.0 release commit (bc1c5da) plus one commit of ours
+  (18f9f99) adding `Room::prepare_encryption`, which runs what a send runs first. Not sent upstream.
+  `rust/Cargo.toml`'s `[patch.crates-io]` points every matrix-sdk crate at that commit. Once a
+  release exposes an equivalent, drop the fork.
 
 ### WhatsApp
 
@@ -1251,7 +1300,7 @@ already resolves, so nothing is compiled twice):
 
 | Crate | Version | License |
 |---|---|---|
-| matrix-sdk, matrix-sdk-ui, matrix-sdk-base (identity states) | 0.20.0 | Apache-2.0 |
+| matrix-sdk, matrix-sdk-ui, matrix-sdk-base (identity states) | 0.20.0 (our fork's `estuary-0.20` branch, see `rust/Cargo.toml`) | Apache-2.0 |
 | whatsapp-rust, whatsapp-rust-sqlite-storage (+ wacore, waproto, tokio transport) | 0.8.0 (our fork's `estuary-0.8` branch, see `rust/Cargo.toml`) | MIT |
 | diesel, diesel_migrations (via the WhatsApp store) | 2.4.0 | MIT OR Apache-2.0 |
 | buffa (WhatsApp protobuf runtime, transitive) | 0.9.2 | Apache-2.0 |
@@ -1384,12 +1433,12 @@ Compose 1.12 and run on 1.13 unchanged.
   open by link), sharing your own WhatsApp live location (phone only).
 - **Advanced Chat Privacy** (WhatsApp): not honoured yet. Chats where someone turned it on can
   still be exported and their media still downloads automatically.
-- **Calls:** Matrix calls are experimental. They need the homeserver to name a LiveKit server and
+- **Calls:** Matrix calls need the homeserver to name a LiveKit server and
   the room to let you "Start or join calls"; keys aren't rotated when someone leaves; a call that
   rings keeps ringing until its time is up when answered on another of your devices. Legacy
   one-to-one Matrix calls (`m.call.*`) aren't supported (Element X doesn't take them either).
-  WhatsApp calls in Estuary are experimental (voice or video, one person or a group; a shared
-  screen shows as video); otherwise they happen in WhatsApp or the phone app.
+  WhatsApp calls in Estuary cover voice and video, with one person or a group (a shared screen
+  shows as video); otherwise they happen in WhatsApp or the phone app.
 - **Search:** Matrix messages are searchable once they reached the device (see [Message search](#message-search)). Languages
   written without spaces (Chinese, Japanese, Thai) only match at the start of a run of text.
 
@@ -1404,8 +1453,8 @@ Not built yet, roughly in the planned order:
 3. **WhatsApp Status and Channels, the rest:** both are in since 0.7.0, off by default (see
    "WhatsApp Status and Channels" above); browsing WhatsApp's channel directory waits for
    whatsapp-rust to offer it.
-4. **Calls, the rest:** Matrix calls and WhatsApp voice, video and group calls are in
-   (experimental); what's missing is under Known limitations.
+4. **Calls, the rest:** Matrix calls and WhatsApp voice, video and group calls are in; what's
+   missing is under Known limitations.
 5. **Android's own backup and device-to-device transfer** (the encrypted backup file, chat export
    and storage management are done).
 6. **The desktop app (in progress):** done so far: Windows and Linux installers, the store key
@@ -1417,7 +1466,8 @@ Not built yet, roughly in the planned order:
    as centred dialogs instead of sheets, right-click doing what a long press does (a message's
    actions, a chat's options, a tab's account filter), a bar of quick reactions, reply and more
    over the message the mouse is on, and ↑/↓ and Enter through the composer's suggestions.
-   Still to do: macOS, Linux location (GeoClue); the AppImage and the MSIX are built but not yet
+   macOS: a DMG for Apple silicon, signed with Estuary's own certificate.
+   Still to do: Linux location (GeoClue); the AppImage and the MSIX are built but not yet
    tried on a clean machine.
 
 Later:
@@ -1437,7 +1487,7 @@ Later:
   sending (it stutters); videos and GIFs on Linux need GStreamer's codecs
   (`gstreamer1.0-libav`, `gstreamer1.0-plugins-good`), which the packages don't ask for yet
   (Compose's DSL can't declare package dependencies), so say so in the app or the docs;
-  location on Linux (GeoClue); macOS.
+  location on Linux (GeoClue); Intel Macs.
 
 ## Troubleshooting
 

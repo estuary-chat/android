@@ -12,7 +12,7 @@ over a Rust core, which does the networking and storage.
 
 ## Status
 
-Version 0.7.0 (version code 15), package `chat.estuary`, for arm64 phones with Android 12 or
+Version 0.7.1 (version code 16), package `chat.estuary`, for arm64 phones with Android 12 or
 later. The release notes of each version since 0.3.0 are in [changelog/](changelog/).
 
 - Matrix accounts need a homeserver with native sliding sync (MSC4186), which current Synapse and
@@ -34,7 +34,7 @@ The rest is under [Known limitations](decisions.md#known-limitations).
   scheduled messages, and translating messages with what the phone has.
 - **Chats and groups:** chat info, members and roles, invite links, Matrix room permissions and
   WhatsApp group settings.
-- **Calls (experimental):** Matrix calls that work with Element X and Element Call, and WhatsApp
+- **Calls:** Matrix calls that work with Element X and Element Call, and WhatsApp
   voice, video and group calls in Estuary, or handed to WhatsApp or the phone app.
 - **Notifications** with direct reply and bubbles. Matrix can use push (Firebase or UnifiedPush);
   WhatsApp keeps a connection open in the background.
@@ -46,8 +46,9 @@ The rest is under [Known limitations](decisions.md#known-limitations).
 ## Getting it
 
 - **Google Play:** <https://play.google.com/store/apps/details?id=chat.estuary>
-- **GitHub releases:** <https://github.com/estuary-chat/app/releases>, with the signed APK and
-  its SHA-256 checksums.
+- **GitHub releases:** <https://github.com/estuary-chat/app/releases>, with the signed APK, the
+  desktop installers (Windows, Linux, and macOS for Apple silicon) and their SHA-256
+  checksums.
 
 Both are signed with the same key, so either can update the other. The APK doesn't update itself:
 Estuary has no update checks of its own.

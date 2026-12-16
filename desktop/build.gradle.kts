@@ -109,8 +109,10 @@ compose.desktop {
         jvmArgs += "-Destuary.appVersion=$appVersion"
 
         nativeDistributions {
-            // The DMG is unsigned for now (macOS isn't released yet; CI's macos.yml builds it to try).
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage, TargetFormat.Dmg)
+            // No DMG here: CI (release.yml, macos.yml) signs the app from createDistributable ad hoc
+            // and packs it with hdiutil (packageDmg would leave it unsigned, which Apple silicon
+            // refuses to run).
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage)
             packageName = "Estuary"
             packageVersion = appVersion
             description = "Matrix and WhatsApp chats in one inbox"
@@ -148,10 +150,31 @@ compose.desktop {
                 packageVersion = macPackageVersion
                 dmgPackageVersion = macPackageVersion
                 appCategory = "public.app-category.social-networking"
+                // What macOS shows when Estuary first asks for the microphone or camera; without
+                // them macOS ends the app as soon as it opens either. Screen sharing needs no key
+                // (macOS asks for Screen Recording itself).
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>NSMicrophoneUsageDescription</key>
+                        <string>Estuary uses the microphone for calls and voice messages.</string>
+                        <key>NSCameraUsageDescription</key>
+                        <string>Estuary uses the camera for video calls.</string>
+                        <key>NSCameraUseContinuityCameraDeviceType</key>
+                        <true/>
+                    """.trimIndent()
+                }
             }
         }
     }
 }
+
+// Compose's createDistributable and packageAppImage both make the app's folder
+// (binaries/main/app), which packageDeb and packageRpm package and packageAppImageFile copies. When
+// a build asks for several of them (CI's Linux release), they run in this order, so none packages
+// the folder while another rewrites it: Gradle stops the build when the order is left to chance
+// ("implicit dependency"), and which order it picks varies from run to run.
+tasks.matching { it.name == "packageAppImage" }.configureEach { mustRunAfter("createDistributable") }
+tasks.matching { it.name == "packageDeb" || it.name == "packageRpm" }.configureEach { mustRunAfter("packageAppImage") }
 
 // One-file AppImage from Compose's AppImage folder (Linux): see AppImageTask.
 tasks.register<AppImageTask>("packageAppImageFile") {

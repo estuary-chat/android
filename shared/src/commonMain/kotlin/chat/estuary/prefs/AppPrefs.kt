@@ -94,10 +94,10 @@ enum class SwipeAction {
  * does it at once; with several, it asks.
  */
 enum class WhatsAppCallOption {
-    /** A voice call made in Estuary (experimental). */
+    /** A voice call made in Estuary. */
     Voice,
 
-    /** A video call made in Estuary (experimental). */
+    /** A video call made in Estuary. */
     Video,
 
     /** The WhatsApp app (its call itself when possible, else the chat). */
@@ -183,7 +183,7 @@ data class AppPrefs(
      * phone (it rings too). Off: they ring here only without the WhatsApp app.
      */
     val whatsAppRingWithApp: Boolean = false,
-    /** Matrix calls (MatrixRTC, experimental): the call button in Matrix rooms, and ringing. */
+    /** Matrix calls (MatrixRTC): the call button in Matrix rooms, and ringing. */
     val matrixCalls: Boolean = true,
 
     // --- Start-up and looks ---

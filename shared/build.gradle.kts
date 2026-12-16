@@ -1,12 +1,7 @@
-import chat.estuary.build.WebReadyCheckTask
-import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
-import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
-
 // What the Android app (android/) and the desktop app (desktop/) share: UI (Compose
 // Multiplatform), resources (strings, icons) and code. Source sets:
-// - commonMain: code for every platform, including a future web (Kotlin/Wasm) build, so no
-//   JVM-only APIs (checked by webReadyCheck below). Code goes here by default.
-// - jvmCommonMain: shared by Android and the desktop only (both JVM): files, JDK-only APIs.
+// - commonMain: code for both apps (both run on the JVM, so JDK APIs are fine). Code goes here by
+//   default.
 // - androidMain / jvmMain: what differs between the two (actual declarations).
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -38,17 +33,6 @@ kotlin {
         // Material 3 APIs the Android app uses as stable (Google's newer material3) are still
         // marked experimental in Compose Multiplatform's material3, which trails it.
         optIn.add("androidx.compose.material3.ExperimentalMaterial3Api")
-    }
-
-    // commonMain → jvmCommonMain → androidMain, jvmMain (and a web target beside jvmCommon later).
-    @OptIn(ExperimentalKotlinGradlePluginApi::class)
-    applyDefaultHierarchyTemplate {
-        common {
-            group("jvmCommon") {
-                withJvm()
-                withCompilations { it.target.platformType == KotlinPlatformType.androidJvm }
-            }
-        }
     }
 
     sourceSets {
@@ -110,14 +94,3 @@ composeCompiler {
     // The core's records and read-only collections are values: see the file.
     stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("android/compose-stability.conf"))
 }
-
-// commonMain must stay free of JVM-only APIs: Kotlin doesn't check that while every target is a
-// JVM, so this does, before anything in the module compiles.
-val webReadyCheck = tasks.register<WebReadyCheckTask>("webReadyCheck") {
-    group = "verification"
-    description = "Checks that common code uses no JVM-only APIs (for the future web build)."
-    sources.from(layout.projectDirectory.dir("src/commonMain/kotlin"))
-    report.set(layout.buildDirectory.file("webReadyCheck/ok.txt"))
-}
-tasks.matching { it.name.startsWith("compile") && it.name.contains("Kotlin") || it.name == "compileAndroidMain" }
-    .configureEach { dependsOn(webReadyCheck) }

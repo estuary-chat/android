@@ -32,7 +32,7 @@
     <string name="full_screen_calls_later">Not now</string>
     <string name="call_log_call_back">Call back</string>
     <!-- Preferences › Calls. -->
-    <string name="prefs_matrix_calls">Matrix calls (experimental)</string>
+    <string name="prefs_matrix_calls">Matrix calls</string>
     <string name="prefs_matrix_calls_summary">Voice and video calls in Matrix rooms, with Element X and Element Call users, and ringing for calls to you. Uses the call server your homeserver names; end-to-end encrypted in encrypted rooms</string>
     <string name="prefs_section_calls">Calls</string>
     <string name="prefs_calls_full_screen">Allow full-screen incoming calls</string>
@@ -41,7 +41,7 @@
     <string name="prefs_whatsapp_call_button">WhatsApp call button</string>
     <string name="prefs_whatsapp_call_button_summary">What it offers in a chat (a group never offers a phone call). With one choice it calls straight away; with more, it asks which.</string>
     <string name="prefs_whatsapp_calls_estuary_title">WhatsApp calls in Estuary?</string>
-    <string name="prefs_whatsapp_calls_estuary_warning">This is experimental. Voice and video calls with one person work; group calls are new and less tested.\n\nEstuary's calls don't look exactly like the official apps' (they send the sound differently), so WhatsApp could notice them. Using unofficial apps is against WhatsApp's terms and can get a number banned. Use it at your own risk.</string>
+    <string name="prefs_whatsapp_calls_estuary_warning">Estuary's calls don't look exactly like the official apps' (they send the sound differently), so WhatsApp could notice them. Using unofficial apps is against WhatsApp's terms and can get a number banned. Use it at your own risk.</string>
     <string name="prefs_whatsapp_calls_estuary_confirm">Turn on</string>
     <string name="prefs_whatsapp_ring_with_app">Ring here too when WhatsApp is installed</string>
     <string name="prefs_whatsapp_ring_with_app_summary">Off: WhatsApp calls ring in Estuary only when the WhatsApp app isn't on this phone</string>
@@ -63,7 +63,7 @@
     <string name="call_voice">Voice call</string>
     <string name="call_video">Video call</string>
     <string name="call_join">Join</string>
-    <string name="prefs_whatsapp_calls_summary_in_estuary">Made and answered in Estuary (experimental)</string>
+    <string name="prefs_whatsapp_calls_summary_in_estuary">Made and answered in Estuary</string>
     <string name="prefs_whatsapp_calls_summary_whatsapp">The call button opens WhatsApp to call them</string>
     <string name="prefs_whatsapp_calls_summary_phone">A normal phone call to their number</string>
     <string name="prefs_whatsapp_calls_whatsapp">WhatsApp app</string>

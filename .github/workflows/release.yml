@@ -1,6 +1,6 @@
 # Builds a release from a version tag (v0.6.1, …): when the tag is pushed, or by hand from the tag
 # (Actions › Release › Run workflow › Use workflow from › Tags › the tag; the release environment
-# lets only tags matching v* have its secrets, so a run from a branch is refused). The tag must
+# lets only tags matching v* have its secrets, so a run from a branch is a dry run, below). The tag must
 # match `versionName` in android/build.gradle.kts (v0.6.1 ↔ "0.6.1"), `versionCode` must have gone
 # up since the last release (Play refuses it otherwise), and changelog/<version>.md must exist: it
 # is the release's notes on GitHub and in the app ("what's new").
@@ -10,9 +10,13 @@
 # - desktop: the installers, each built on the system and CPU it's for (jpackage can't build for
 #   another; the arm64 runners are free for public repositories): Windows MSI, EXE and MSIX, Linux
 #   DEB, RPM and AppImage, x64 and arm64. The MSIX carries Partner Center's identity and goes to the
-#   Microsoft Store (the run's desktop-windows-* artifacts), not into the release.
-# - publish: the GitHub release for the tag, with the APK, the bundle, the MSI, EXE, DEB, RPM and
-#   AppImage files and their SHA-256 (SHA256SUMS). A desktop build that failed doesn't hold back
+#   Microsoft Store (the run's desktop-windows-* artifacts), not into the release. macOS: a DMG
+#   for Apple silicon, signed with Estuary's self-signed certificate (not
+#   notarised), so macOS asks people to allow it once (System Settings › Privacy & Security ›
+#   Open Anyway). It must still be running a minute after
+#   it starts, or it stays out.
+# - publish: the GitHub release for the tag, with the APK, the bundle, the MSI, EXE, DEB, RPM,
+#   AppImage and DMG files and their SHA-256 (SHA256SUMS). A desktop build that failed doesn't hold back
 #   the Android release: re-run it, or move the tag to a fix and push it again. A run for a release
 #   that exists builds only what it lacks (plan; by hand, Run workflow › builds chooses), and
 #   publish adds those files, keeping the ones it has.
@@ -25,16 +29,25 @@
 #            WINDOWS_SIGNING_PFX        the Windows code-signing certificate's .pfx, base64 (signs
 #                                       the launcher, MSI and EXE; without it they're unsigned)
 #            WINDOWS_SIGNING_PFX_PASSWORD
+#            MAC_SIGNING_P12            Estuary's self-signed Mac code-signing certificate and key,
+#                                       a .p12, base64 (decisions.md › Desktop installers says how
+#                                       to make it); without it the Mac app is signed ad hoc
+#            MAC_SIGNING_P12_PASSWORD
 #   Variables ESTUARY_MSIX_NAME, ESTUARY_MSIX_PUBLISHER, ESTUARY_MSIX_PUBLISHER_NAME (Partner
 #            Center › the app › Product identity), ESTUARY_SIGN_TIMESTAMP_URL (a timestamp server)
 # The release itself is made with the workflow's own token. See "Desktop installers" in
 # decisions.md for the desktop's settings (locally the same names in .env).
 #
 # The Android build runs in the CI image (ci/Dockerfile; the "Build CI image" workflow makes it),
-# which brings the toolchains and most dependencies. Both jobs build their cores one after the
-# other (the bindings' quick one, then the release core with fat LTO): a runner has 16 GB, which
-# two Rust builds at once can run out of. Expect 30–60 minutes for Android, up to about 1.5 hours
-# for the desktop.
+# which brings the toolchains and most dependencies. Each build makes one core, the release one
+# with fat LTO, and the Kotlin bindings are read from it (bindings/build.gradle.kts): no second
+# Rust build just for them. Expect 30–60 minutes for Android, up to about 1.5 hours for the desktop.
+#
+# Dry run: a run by hand from a branch (Run workflow › Use workflow from › the branch) builds
+# everything as a release would (or what "builds" picks), but without the release environment and its secrets, and
+# publishes nothing: Android is signed with a key made for the run (and checked against it), the
+# desktop installers are unsigned, and the files are collected as for a release. The builds are in
+# the run's artifacts.
 
 name: Release
 
@@ -46,20 +59,23 @@ on:
       builds:
         description: What to build (missing = what the tag's release doesn't have yet)
         type: choice
-        options: [missing, all, android, windows, linux]
+        options: [missing, all, android, windows, linux, macos]
         default: missing
 
 permissions:
   contents: read
 
+# A release runs to the end; a newer dry run from the same branch replaces the one going.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   # What to build. A pushed tag builds what its release lacks: everything for a new release; for
   # one that exists (the tag moved to a fix), only the builds whose files it hasn't got (publish
   # keeps the files it has). By hand, the builds chosen ("all" for the MSIX of a published release).
+  # A dry run (not from a version tag) is for the version the code has, and builds everything
+  # unless "builds" picks a part.
   plan:
     runs-on: ubuntu-24.04
     permissions:
@@ -67,16 +83,36 @@ jobs:
     outputs:
       android: ${{ steps.plan.outputs.android }}
       desktop: ${{ steps.plan.outputs.desktop }}
+      tag: ${{ steps.plan.outputs.tag }}
+      dry_run: ${{ steps.plan.outputs.dry_run }}
     steps:
+      # Only the file that has the version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: android/build.gradle.kts
+          sparse-checkout-cone-mode: false
+
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
           BUILDS: ${{ inputs.builds || 'missing' }}
         run: |
+          published=''
+          if [[ "$REF" == refs/tags/v* ]]; then
+            TAG="$REF_NAME"
+            dry_run=false
+            published="$(gh release view "$TAG" --json assets --jq '.assets[].name' 2> /dev/null || true)"
+          else
+            TAG="v$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' android/build.gradle.kts)"
+            dry_run=true
+            if [ "$BUILDS" = missing ]; then BUILDS=all; fi
+            echo "::notice::Dry run for $TAG: nothing is published"
+          fi
           VERSION="${TAG#v}"
-          published="$(gh release view "$TAG" --json assets --jq '.assets[].name' 2> /dev/null || true)"
           # wanted <build> <the file that shows the release has it>
           wanted() {
             case "$BUILDS" in
@@ -95,17 +131,23 @@ jobs:
           if wanted windows-arm64 "Estuary-$VERSION-arm64.msi"; then add windows-11-arm windows-arm64 "$windows"; fi
           if wanted linux-x64 "estuary_${VERSION}_amd64.deb"; then add ubuntu-24.04 linux-x64 "$linux"; fi
           if wanted linux-arm64 "estuary_${VERSION}_arm64.deb"; then add ubuntu-24.04-arm linux-arm64 "$linux"; fi
+          if wanted macos-arm64 "Estuary-$VERSION-macos-arm64.dmg"; then add macos-15 macos-arm64 ':desktop:createDistributable'; fi
           android=false
           if wanted android "Estuary-$VERSION.apk"; then android=true; fi
           echo "Builds ($BUILDS): android=$android, desktop=$(jq -r 'map(.name) | join(", ")' <<< "$desktop")"
-          echo "android=$android" >> "$GITHUB_OUTPUT"
-          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          {
+            echo "android=$android"
+            echo "desktop=$desktop"
+            echo "tag=$TAG"
+            echo "dry_run=$dry_run"
+          } >> "$GITHUB_OUTPUT"
 
   android:
     needs: plan
     if: ${{ needs.plan.outputs.android == 'true' }}
     runs-on: ubuntu-24.04
-    environment: release
+    # The release environment (its secrets, and only tags may use it); none for a dry run.
+    environment: ${{ needs.plan.outputs.dry_run != 'true' && 'release' || '' }}
     permissions:
       contents: read
       packages: read # pull the build image
@@ -117,12 +159,6 @@ jobs:
       # The release key's certificate; a build signed with anything else is refused.
       EXPECTED_CERT_SHA256: dc32f0cb19a767af7dcdbd868034bff61a3a7a2943564f9987a689129807678d
     steps:
-      - name: Run from a version tag
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: |
-          echo "::error::Run the release from its version tag: Run workflow › Use workflow from › Tags"
-          exit 1
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -147,8 +183,21 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ESTUARY_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ESTUARY_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ESTUARY_KEY_PASSWORD }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          DRY_RUN: ${{ needs.plan.outputs.dry_run }}
         run: |
+          if [ "$DRY_RUN" = true ]; then
+            # A key made for this run; the build is checked against it instead of the release key.
+            keytool="${JAVA_HOME:+$JAVA_HOME/bin/}keytool"
+            "$keytool" -genkeypair -keystore "$RUNNER_TEMP/dry-run.p12" -storetype PKCS12 \
+              -storepass dry-run -keypass dry-run -alias dry-run -keyalg RSA -keysize 2048 \
+              -validity 2 -dname 'CN=Estuary dry run' -noprompt
+            KEYSTORE_BASE64="$(base64 -w0 "$RUNNER_TEMP/dry-run.p12")"
+            KEYSTORE_PASSWORD=dry-run KEY_ALIAS=dry-run KEY_PASSWORD=dry-run
+            EXPECTED_CERT_SHA256="$("$keytool" -exportcert -keystore "$RUNNER_TEMP/dry-run.p12" \
+              -storepass dry-run -alias dry-run | sha256sum | cut -d ' ' -f 1)"
+            export KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD EXPECTED_CERT_SHA256
+          fi
           docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work \
             -e EXPECTED_CERT_SHA256 -e KEYSTORE_BASE64 -e KEYSTORE_PASSWORD -e KEY_ALIAS -e KEY_PASSWORD \
             "$BUILD_IMAGE" bash ci/release-build.sh "$TAG"
@@ -160,7 +209,8 @@ jobs:
           if-no-files-found: error
 
   # One build per system and CPU, as plan lists them: windows-x64 (windows-2025), windows-arm64
-  # (windows-11-arm), linux-x64 (ubuntu-24.04), linux-arm64 (ubuntu-24.04-arm).
+  # (windows-11-arm), linux-x64 (ubuntu-24.04), linux-arm64 (ubuntu-24.04-arm), macos-arm64
+  # (macos-15).
   desktop:
     needs: plan
     if: ${{ needs.plan.outputs.desktop != '[]' }}
@@ -169,7 +219,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.desktop) }}
     runs-on: ${{ matrix.os }}
-    environment: release
+    environment: ${{ needs.plan.outputs.dry_run != 'true' && 'release' || '' }}
     permissions:
       contents: read
     timeout-minutes: 150
@@ -177,19 +227,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Run from a version tag
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: |
-          echo "::error::Run the release from its version tag: Run workflow › Use workflow from › Tags"
-          exit 1
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: The tag is the version
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           grep -q "versionName = \"${TAG#v}\"" android/build.gradle.kts \
             || { echo "::error::Tag $TAG doesn't match versionName in android/build.gradle.kts"; exit 1; }
@@ -247,15 +291,22 @@ jobs:
 
       # Rust comes from rustup on the runner, at the version rust/rust-toolchain.toml pins,
       # installed here before any build: two cargo runs that both find it missing install it at
-      # once, and the second install fails.
+      # once, and the second install fails. Only this computer's part of it: RUSTUP_TOOLCHAIN
+      # stands in for the file, whose Android targets a desktop build doesn't need.
       - name: Rust toolchain
-        working-directory: rust
-        run: cargo --version
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
+          RUSTUP_TOOLCHAIN="$channel" cargo --version
 
-      # The desktop build doesn't need an Android SDK (the Windows arm64 runner has none).
-      # One Rust build at a time (the runners have 16 GB): the core the bindings are read from
-      # (without the desktop's call media: the same bindings, in a fraction of the time), the
-      # release core the installers carry, then the app and its installers.
+      # The desktop build doesn't need an Android SDK (the Windows arm64 runner has none). One
+      # Rust build: the release core the installers carry, which the Kotlin bindings are read from
+      # too. It runs on its own first (Gradle runs tasks side by side, and a fat-LTO build of the
+      # core with the Kotlin compiler beside it can run out of a runner's 16 GB), then the app
+      # and its installers. Maven Central now and then refuses a download for a moment (HTTP 409,
+      # 429, 5xx), failing the build before anything compiles: a build that failed on a download
+      # is tried once more.
       - name: Build the installers
         env:
           TASKS: ${{ matrix.tasks }}
@@ -265,10 +316,111 @@ jobs:
           ESTUARY_SIGN_TIMESTAMP_URL: ${{ vars.ESTUARY_SIGN_TIMESTAMP_URL }}
         # Through bash: gradlew may lack its executable bit (committed from Windows).
         run: |
-          build() { bash ./gradlew --no-daemon -Pestuary.desktopCore=release -Pestuary.hostCoreCalls=false "$@"; }
-          build :bindings:uniffiBindgen
+          gradle() { bash ./gradlew --no-daemon -Pestuary.desktopCore=release "$@"; }
+          build() {
+            gradle "$@" 2>&1 | tee "$RUNNER_TEMP/gradle.log" && return
+            grep -qiE 'could not (resolve|get|head|download)|received status code' "$RUNNER_TEMP/gradle.log" || return 1
+            echo "::warning::A download failed; trying once more in a minute"
+            sleep 60
+            gradle "$@"
+          }
           build :bindings:cargoHostReleaseBuild
           build $TASKS
+
+      # The Mac app, signed as a whole (Apple silicon runs only signed code), then into a DMG
+      # (Compose's packageDmg would leave it unsigned). Signed with Estuary's own self-signed
+      # certificate (MAC_SIGNING_P12): the same identity in every release, so macOS keeps Estuary's
+      # Keychain access and its microphone, camera and Screen Recording permissions across updates;
+      # an ad-hoc signature is new in every build, and macOS asks again. Not notarised, so people
+      # still allow a new download once. A dry run signs with a certificate made for the run (the
+      # same steps); a release without the secret falls back to ad hoc, with a warning.
+      - name: Sign and package (macOS)
+        if: runner.os == 'macOS'
+        env:
+          P12: ${{ secrets.MAC_SIGNING_P12 }}
+          P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
+          DRY_RUN: ${{ needs.plan.outputs.dry_run }}
+        run: |
+          app="$(find desktop/build/compose/binaries/main/app -maxdepth 1 -name '*.app' | head -n 1)"
+          [ -n "$app" ] || { echo "::error::No .app was built"; exit 1; }
+          if [ -z "$P12" ] && [ "$DRY_RUN" = true ]; then
+            P12_PASSWORD="$(openssl rand -hex 16)"
+            /usr/bin/openssl req -x509 -newkey rsa:2048 -sha256 -days 2 -nodes -subj '/CN=Estuary dry run' \
+              -addext 'keyUsage=critical,digitalSignature' -addext 'extendedKeyUsage=critical,codeSigning' \
+              -addext 'basicConstraints=critical,CA:false' \
+              -keyout "$RUNNER_TEMP/dry-run.key" -out "$RUNNER_TEMP/dry-run.crt"
+            /usr/bin/openssl pkcs12 -export -name 'Estuary dry run' -passout env:P12_PASSWORD \
+              -inkey "$RUNNER_TEMP/dry-run.key" -in "$RUNNER_TEMP/dry-run.crt" -out "$RUNNER_TEMP/dry-run.p12"
+            P12="$(base64 < "$RUNNER_TEMP/dry-run.p12")"
+            rm -f "$RUNNER_TEMP/dry-run.key" "$RUNNER_TEMP/dry-run.p12"
+          fi
+          identity=-
+          if [ -n "$P12" ]; then
+            # Into a keychain of its own for this job; codesign may use the key without asking.
+            keychain="$RUNNER_TEMP/signing.keychain-db"
+            keychain_password="$(openssl rand -hex 16)"
+            security create-keychain -p "$keychain_password" "$keychain"
+            security set-keychain-settings -lut 3600 "$keychain"
+            security unlock-keychain -p "$keychain_password" "$keychain"
+            printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+            security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+            rm -f "$RUNNER_TEMP/signing.p12"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+            security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+            identity="$(security find-identity -p codesigning "$keychain" | grep -Eo '[0-9A-F]{40}' | head -n 1)"
+            [ -n "$identity" ] || { echo "::error::The certificate holds no code-signing identity"; exit 1; }
+          else
+            echo "::warning::No MAC_SIGNING_P12 secret: the Mac app is signed ad hoc (macOS asks for its permissions again after each update)"
+          fi
+          codesign --force --deep --sign "$identity" ${keychain:+--keychain "$keychain"} "$app"
+          codesign --verify --deep --strict "$app"
+          requirement="$(codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => //p')"
+          echo "Designated requirement: $requirement"
+          if [ "$identity" != - ]; then
+            # What macOS matches the app by: the certificate, not this build's own hash.
+            grep -q 'certificate leaf' <<< "$requirement" || { echo "::error::The app isn't signed by the certificate"; exit 1; }
+            security delete-keychain "$keychain"
+          fi
+          mkdir -p desktop/build/compose/binaries/main/dmg
+          # hdiutil now and then finds the fresh app or its own helper busy ("Resource busy"),
+          # while macOS looks the app over: tried again a few times.
+          for attempt in 1 2 3 4 5; do
+            hdiutil create -volname Estuary -srcfolder "$app" -ov -format UDZO desktop/build/compose/binaries/main/dmg/Estuary.dmg && break
+            [ "$attempt" -lt 5 ] || { echo "::error::hdiutil failed 5 times"; exit 1; }
+            echo "hdiutil failed (attempt $attempt); again in 15 s"
+            sleep 15
+          done
+          echo "APP=$app" >> "$GITHUB_ENV"
+
+      # Started as a user would, the app must still be running a minute later (the core started and
+      # the window came up), or the DMG stays out of the release. Its output and the core's log go
+      # into the run's desktop-macos-arm64-try artifact.
+      - name: Try it (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p try
+          "$APP/Contents/MacOS/Estuary" > try/output.txt 2>&1 &
+          pid=$!
+          sleep 60
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "Estuary is running after 60 seconds"
+            kill "$pid"; wait "$pid" 2>/dev/null || true
+          else
+            status=0
+            wait "$pid" || status=$?
+            echo "::error::Estuary exited within 60 seconds (status $status); see the try artifact"
+            failed=1
+          fi
+          cp -R "$HOME/Library/Application Support/Estuary/core/logs" try/ 2>/dev/null || true
+          exit "${failed:-0}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && runner.os == 'macOS' }}
+        with:
+          name: desktop-${{ matrix.name }}-try
+          path: try
+          if-no-files-found: ignore
+          retention-days: 14
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -280,6 +432,7 @@ jobs:
             desktop/build/compose/binaries/main/deb/*.deb
             desktop/build/compose/binaries/main/rpm/*.rpm
             desktop/build/compose/binaries/main/appimage/*.AppImage
+            desktop/build/compose/binaries/main/dmg/*.dmg
           if-no-files-found: error
 
   publish:
@@ -295,19 +448,23 @@ jobs:
           path: artifacts
 
       # The Windows installers get their CPU in their names (Compose names both alike); the Linux
-      # packages have it already. The MSIX stays out: it's for the Store.
+      # packages have it already; the DMG gets the version and its system and CPU. The MSIX stays
+      # out: it's for the Store.
       - name: Collect the files
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          DRY_RUN: ${{ needs.plan.outputs.dry_run }}
         run: |
           VERSION="${TAG#v}"
+          # A dry run collects as for a new release, whatever's published.
+          released() { [ "$DRY_RUN" != true ] && gh release view "$TAG" > /dev/null 2>&1; }
           mkdir -p dist
           if [ -d artifacts/android ]; then
             cp "artifacts/android/Estuary-$VERSION.apk" "artifacts/android/Estuary-$VERSION.aab" dist/
             cp artifacts/android/notes.md notes.md
-          elif ! gh release view "$TAG" > /dev/null 2>&1; then
+          elif ! released; then
             echo "::error::A new release needs the Android build: run with builds = missing or all"
             exit 1
           fi
@@ -322,11 +479,15 @@ jobs:
               cp "$file" dist/
             done
           done
+          # The DMG is the artifact's only file, so it sits at its top.
+          for file in artifacts/desktop-macos-arm64/*.dmg artifacts/desktop-macos-arm64/dmg/*.dmg; do
+            cp "$file" "dist/Estuary-$VERSION-macos-arm64.dmg"
+          done
           # A run for a release that exists (re-run, or the tag moved for a fix) keeps the files
           # it already has: people may have downloaded them, and a rebuild isn't byte-for-byte the
           # same. Only files it lacks are added, and SHA256SUMS covers them all.
           mkdir -p published
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          if released; then
             gh release download "$TAG" --dir published
             rm -f published/SHA256SUMS
             cp published/* dist/ 2> /dev/null || true
@@ -336,10 +497,11 @@ jobs:
           cat dist/SHA256SUMS
 
       - name: Publish the release
+        if: ${{ needs.plan.outputs.dry_run != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
             new=()

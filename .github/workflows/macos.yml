@@ -1,9 +1,12 @@
-# Builds the Mac app (Apple Silicon) to try, from the macos branch or by hand: a debug build,
-# ad-hoc signed (not notarised), as a DMG, then starts it once on the runner to see that it opens.
-# Nothing is published; the run's artifacts hold the DMG and what the test run saw (a screenshot,
-# the app's output and the core's log).
+# Builds the Mac app (Apple Silicon) to try, by hand (Run workflow, from any branch): the call media's
+# tests first (WebRTC, the H.264 encoder and VideoToolbox decoder, the camera list), then a debug
+# build, ad-hoc signed, as a DMG, started once on the runner to see that it opens. Nothing is
+# published; the run's artifacts hold the DMG and what the test run saw (a screenshot, the app's
+# output and the core's log). The Rust toolchain, crates and build, and Gradle's, are cached
+# between runs (keyed by rust-toolchain.toml and Cargo.lock), so a run after a code change
+# rebuilds only Estuary's own crates.
 #
-# Opening the DMG's app on a Mac: it isn't notarised, so macOS refuses it at first. Either
+# Opening the DMG's app on a Mac: it's ad-hoc signed, so macOS refuses it at first. Either
 # System Settings › Privacy & Security › Open Anyway, or once in Terminal:
 #   xattr -dr com.apple.quarantine /Applications/Estuary.app
 # Estuary keeps its store key in the login Keychain; each new (ad-hoc signed) build asks once for
@@ -12,8 +15,6 @@
 name: macOS
 
 on:
-  push:
-    branches: [macos]
   workflow_dispatch:
 
 permissions:
@@ -40,17 +41,54 @@ jobs:
         with:
           distribution: microsoft
           java-version: '25'
+          cache: gradle
 
-      # Rust from rustup on the runner, at the version rust/rust-toolchain.toml pins.
+      # The pinned toolchain (only this computer's part, see below), then the crates and the build (rust/target/host, where Gradle builds the
+      # core; it holds LiveKit's prebuilt WebRTC as well). Saved even when a step fails, so the
+      # next run starts from what this one built.
+      - name: Restore the Rust toolchain
+        id: rustup
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: macos-rustup-${{ hashFiles('rust/rust-toolchain.toml') }}
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+      - name: Restore the Rust build
+        id: cargo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: macos-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: macos-cargo-
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/host
+
+      # Rust from rustup on the runner, at the version rust/rust-toolchain.toml pins; only this
+      # computer's part (RUSTUP_TOOLCHAIN stands in for the file, whose Android targets this build
+      # doesn't need).
       - name: Rust toolchain
-        working-directory: rust
-        run: cargo --version
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
+          RUSTUP_TOOLCHAIN="$channel" cargo --version
 
-      # The Mac core has no call media (decisions.md: calls on macOS come later), so the bindings
-      # come from the same core. A debug core: quicker to build, slower to run.
+      # The call media on its own first: quick to build, and its tests show on this Mac that
+      # WebRTC starts, H.264 goes through OpenH264 and back through VideoToolbox, and the camera
+      # list works (the runner has no camera, microphone or screen to share).
+      - name: Test the call media
+        working-directory: rust
+        env:
+          CARGO_TARGET_DIR: target/host
+        run: cargo test -p estuary-desktop-calls --locked
+
+      # A debug core, with the call media: quicker to build, slower to run.
       - name: Build the app
         run: |
-          build() { bash ./gradlew --no-daemon -Pestuary.hostCoreCalls=false "$@"; }
+          build() { bash ./gradlew --no-daemon "$@"; }
           build :bindings:uniffiBindgen
           build :desktop:createDistributable
 
@@ -63,7 +101,14 @@ jobs:
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
           mkdir -p out
-          hdiutil create -volname Estuary -srcfolder "$app" -ov -format UDZO "out/Estuary-${GITHUB_SHA::7}-macos-arm64.dmg"
+          # hdiutil now and then finds the fresh app or its own helper busy ("Resource busy"),
+          # while macOS looks the app over: tried again a few times.
+          for attempt in 1 2 3 4 5; do
+            hdiutil create -volname Estuary -srcfolder "$app" -ov -format UDZO "out/Estuary-${GITHUB_SHA::7}-macos-arm64.dmg" && break
+            [ "$attempt" -lt 5 ] || { echo "::error::hdiutil failed 5 times"; exit 1; }
+            echo "hdiutil failed (attempt $attempt); again in 15 s"
+            sleep 15
+          done
           echo "APP=$app" >> "$GITHUB_ENV"
 
       # Starts the app as a user would and leaves it 60 seconds: still running then means it
@@ -101,3 +146,22 @@ jobs:
           path: out/try
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Save the Rust toolchain
+        if: ${{ always() && steps.rustup.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.rustup.outputs.cache-primary-key }}
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+      - name: Save the Rust build
+        if: ${{ always() && steps.cargo.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/host

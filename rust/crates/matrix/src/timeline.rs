@@ -2,7 +2,11 @@
 
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
 };
 
 use matrix_sdk::Room;
@@ -242,7 +246,20 @@ pub(super) struct MatrixTimeline {
     pins: super::pins::Local,
     /// Keeps the room subscribed (for its pins) while the timeline is open.
     _subscription: Option<super::subscriptions::RoomSubscription>,
+    /// Getting the room ready to send encrypted messages while the user types.
+    prepare: Arc<Prepare>,
 }
+
+/// [`MatrixTimeline::prepare_encryption`]'s state: one run at a time, and when the last began.
+#[derive(Default)]
+struct Prepare {
+    running: AtomicBool,
+    started: Mutex<Option<Instant>>,
+}
+
+/// How often typing gets an encrypted room ready to send again. A run is quick once the room key
+/// is shared with every device; it has real work after the key rotates or devices change.
+const PREPARE_EVERY: Duration = Duration::from_secs(30);
 
 fn has_name(profile: &TimelineDetails<Profile>) -> bool {
     matches!(profile, TimelineDetails::Ready(profile) if profile.display_name.is_some())
@@ -431,7 +448,47 @@ impl MatrixTimeline {
             names: Arc::default(),
             pins: super::pins::local(),
             _subscription: None,
+            prepare: Arc::default(),
         }
+    }
+
+    /// While the user types, gets an encrypted room ready to send in: what a send does first
+    /// (syncing the members, querying outdated device lists, making Olm sessions, sharing the room
+    /// key with every device; `Room::prepare_encryption`, from our matrix-sdk fork). In a big room
+    /// that is most of what makes a send slow; done while typing, the message goes out at once.
+    /// In the background, one run at a time, at most every [`PREPARE_EVERY`]. Nothing is sent to
+    /// the room, so it runs whether or not the user sends typing notices.
+    fn prepare_encryption(&self) {
+        let prepare = &self.prepare;
+        if prepare.running.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        {
+            let mut started = prepare.started.lock().unwrap_or_else(PoisonError::into_inner);
+            if started.is_some_and(|at| at.elapsed() < PREPARE_EVERY) {
+                prepare.running.store(false, Ordering::Release);
+                return;
+            }
+            *started = Some(Instant::now());
+        }
+        let (room, prepare) = (self.timeline.room().clone(), self.prepare.clone());
+        runtime::handle().spawn(async move {
+            let began = Instant::now();
+            match room.prepare_encryption().await {
+                // Only when it had work to do: a quick run is the usual case.
+                Ok(()) if began.elapsed() >= Duration::from_secs(1) => tracing::info!(
+                    "encrypted room ready to send after {} ms",
+                    began.elapsed().as_millis()
+                ),
+                Ok(()) => {}
+                // The send does it again; offline this would repeat while typing.
+                Err(e) => tracing::debug!(
+                    "cannot get the room ready to send: {}",
+                    estuary_base::error::error_chain(&e)
+                ),
+            }
+            prepare.running.store(false, Ordering::Release);
+        });
     }
 
     /// Keeps `subscription` (of this timeline's room) while the timeline is open.
@@ -1325,6 +1382,9 @@ impl NetworkTimeline for MatrixTimeline {
     }
 
     async fn set_typing(&self, typing: bool) -> Result<(), CoreError> {
+        if typing {
+            self.prepare_encryption();
+        }
         if typing && !self.reads.sends_typing() {
             return Ok(());
         }

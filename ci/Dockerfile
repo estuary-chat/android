@@ -25,7 +25,7 @@ ARG CARGO_NDK_VERSION=4.1.2
 FROM --platform=$BUILDPLATFORM alpine:3.22 AS inputs
 COPY . /src
 RUN cd /src && mkdir -p /cargo /gradle \
-    && { echo rust/Cargo.lock; find . -path ./rust/target -prune -o -path ./server -prune -o -name Cargo.toml -print; } \
+    && { echo rust/Cargo.lock; find . -path ./rust/target -prune -o -name Cargo.toml -print; } \
         | tar -cf - -T - | tar -xf - -C /cargo \
     && find /cargo -name Cargo.toml | while read -r manifest; do \
         crate="${manifest#/cargo/}"; crate="${crate%Cargo.toml}"; \
@@ -33,7 +33,7 @@ RUN cd /src && mkdir -p /cargo /gradle \
             if [ -f "/src/${crate}src/$target" ]; then mkdir -p "/cargo/${crate}src"; : > "/cargo/${crate}src/$target"; fi; \
         done; \
     done \
-    && { for f in settings.gradle.kts build.gradle.kts gradle.properties rust/Cargo.lock android/build.gradle.kts bindings/build.gradle.kts ci/prefetch.init.gradle.kts; do \
+    && { for f in settings.gradle.kts build.gradle.kts gradle.properties rust/Cargo.lock android/build.gradle.kts shared/build.gradle.kts bindings/build.gradle.kts ci/prefetch.init.gradle.kts; do \
             [ -f "$f" ] && echo "$f"; \
         done; find gradle buildSrc -type f; } \
         | tar -cf - -T - | tar -xf - -C /gradle
