@@ -11,8 +11,9 @@
 #   another; the arm64 runners are free for public repositories): Windows MSI, EXE and MSIX, Linux
 #   DEB, RPM and AppImage, x64 and arm64. The MSIX carries Partner Center's identity and goes to the
 #   Microsoft Store (the run's desktop-windows-* artifacts), not into the release. macOS
-#   (experimental): a DMG for Apple silicon, ad-hoc signed, so macOS asks people to allow it once
-#   (System Settings › Privacy & Security › Open Anyway). It must still be running a minute after
+#   (experimental): a DMG for Apple silicon, signed with Estuary's self-signed certificate (not
+#   notarised), so macOS asks people to allow it once (System Settings › Privacy & Security ›
+#   Open Anyway). It must still be running a minute after
 #   it starts, or it stays out.
 # - publish: the GitHub release for the tag, with the APK, the bundle, the MSI, EXE, DEB, RPM,
 #   AppImage and DMG files and their SHA-256 (SHA256SUMS). A desktop build that failed doesn't hold back
@@ -28,6 +29,10 @@
 #            WINDOWS_SIGNING_PFX        the Windows code-signing certificate's .pfx, base64 (signs
 #                                       the launcher, MSI and EXE; without it they're unsigned)
 #            WINDOWS_SIGNING_PFX_PASSWORD
+#            MAC_SIGNING_P12            Estuary's self-signed Mac code-signing certificate and key,
+#                                       a .p12, base64 (decisions.md › Desktop installers says how
+#                                       to make it); without it the Mac app is signed ad hoc
+#            MAC_SIGNING_P12_PASSWORD
 #   Variables ESTUARY_MSIX_NAME, ESTUARY_MSIX_PUBLISHER, ESTUARY_MSIX_PUBLISHER_NAME (Partner
 #            Center › the app › Product identity), ESTUARY_SIGN_TIMESTAMP_URL (a timestamp server)
 # The release itself is made with the workflow's own token. See "Desktop installers" in
@@ -323,15 +328,60 @@ jobs:
           build :bindings:cargoHostReleaseBuild
           build $TASKS
 
-      # The Mac app, ad-hoc signed as a whole (Apple silicon runs only signed code; this signature
-      # names no one; as in macos.yml), then into a DMG. Compose's packageDmg would leave it unsigned.
+      # The Mac app, signed as a whole (Apple silicon runs only signed code), then into a DMG
+      # (Compose's packageDmg would leave it unsigned). Signed with Estuary's own self-signed
+      # certificate (MAC_SIGNING_P12): the same identity in every release, so macOS keeps Estuary's
+      # Keychain access and its microphone, camera and Screen Recording permissions across updates;
+      # an ad-hoc signature is new in every build, and macOS asks again. Not notarised, so people
+      # still allow a new download once. A dry run signs with a certificate made for the run (the
+      # same steps); a release without the secret falls back to ad hoc, with a warning.
       - name: Sign and package (macOS)
         if: runner.os == 'macOS'
+        env:
+          P12: ${{ secrets.MAC_SIGNING_P12 }}
+          P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
+          DRY_RUN: ${{ needs.plan.outputs.dry_run }}
         run: |
           app="$(find desktop/build/compose/binaries/main/app -maxdepth 1 -name '*.app' | head -n 1)"
           [ -n "$app" ] || { echo "::error::No .app was built"; exit 1; }
-          codesign --force --deep --sign - "$app"
+          if [ -z "$P12" ] && [ "$DRY_RUN" = true ]; then
+            P12_PASSWORD="$(openssl rand -hex 16)"
+            /usr/bin/openssl req -x509 -newkey rsa:2048 -sha256 -days 2 -nodes -subj '/CN=Estuary dry run' \
+              -addext 'keyUsage=critical,digitalSignature' -addext 'extendedKeyUsage=critical,codeSigning' \
+              -addext 'basicConstraints=critical,CA:false' \
+              -keyout "$RUNNER_TEMP/dry-run.key" -out "$RUNNER_TEMP/dry-run.crt"
+            /usr/bin/openssl pkcs12 -export -name 'Estuary dry run' -passout env:P12_PASSWORD \
+              -inkey "$RUNNER_TEMP/dry-run.key" -in "$RUNNER_TEMP/dry-run.crt" -out "$RUNNER_TEMP/dry-run.p12"
+            P12="$(base64 < "$RUNNER_TEMP/dry-run.p12")"
+            rm -f "$RUNNER_TEMP/dry-run.key" "$RUNNER_TEMP/dry-run.p12"
+          fi
+          identity=-
+          if [ -n "$P12" ]; then
+            # Into a keychain of its own for this job; codesign may use the key without asking.
+            keychain="$RUNNER_TEMP/signing.keychain-db"
+            keychain_password="$(openssl rand -hex 16)"
+            security create-keychain -p "$keychain_password" "$keychain"
+            security set-keychain-settings -lut 3600 "$keychain"
+            security unlock-keychain -p "$keychain_password" "$keychain"
+            printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+            security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+            rm -f "$RUNNER_TEMP/signing.p12"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+            security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+            identity="$(security find-identity -p codesigning "$keychain" | grep -Eo '[0-9A-F]{40}' | head -n 1)"
+            [ -n "$identity" ] || { echo "::error::The certificate holds no code-signing identity"; exit 1; }
+          else
+            echo "::warning::No MAC_SIGNING_P12 secret: the Mac app is signed ad hoc (macOS asks for its permissions again after each update)"
+          fi
+          codesign --force --deep --sign "$identity" ${keychain:+--keychain "$keychain"} "$app"
           codesign --verify --deep --strict "$app"
+          requirement="$(codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => //p')"
+          echo "Designated requirement: $requirement"
+          if [ "$identity" != - ]; then
+            # What macOS matches the app by: the certificate, not this build's own hash.
+            grep -q 'certificate leaf' <<< "$requirement" || { echo "::error::The app isn't signed by the certificate"; exit 1; }
+            security delete-keychain "$keychain"
+          fi
           mkdir -p desktop/build/compose/binaries/main/dmg
           # hdiutil now and then finds the fresh app or its own helper busy ("Resource busy"),
           # while macOS looks the app over: tried again a few times.

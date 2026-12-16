@@ -336,11 +336,23 @@ Android app's `versionName`; the icons are rendered from `desktop/src/main/resou
 build time (`desktopIcons`, Skia; nothing binary committed). Windows installs per user (no
 administrator); its upgrade UUID in `desktop/build.gradle.kts` must never change. The CPU is the
 build machine's: x64 installers come from an x64 machine. macOS (experimental, since
-0.7.1): `createDistributable` on a Mac, then the app ad-hoc signed as a whole (`codesign
---deep --sign -`: Apple silicon runs only signed code; macOS asks once to allow an app signed this
-way, System Settings › Privacy & Security › Open Anyway; it won't be notarised, which needs a paid
-Apple developer account) and put in a DMG with `hdiutil`, by the release workflow (Apple silicon only) and by
-`macos.yml` for tries. jpackage refuses a Mac app version starting with 0, so until 1.0 the
+0.7.1): `createDistributable` on a Mac, then the app signed as a whole (`codesign --deep`: Apple
+silicon runs only signed code) and put in a DMG with `hdiutil`, by the release workflow (Apple
+silicon only) and by `macos.yml` for tries. Releases are signed with Estuary's own self-signed
+certificate (the `MAC_SIGNING_P12` secret): macOS matches an app's Keychain access and its
+microphone, camera and Screen Recording permissions by its signature, so one identity in every
+release keeps them across updates, which an ad-hoc signature (a new one in every build; `macos.yml`'s
+tries) doesn't. It isn't notarised (that needs a paid Apple developer account), so macOS still
+asks once to allow each new download (System Settings › Privacy & Security › Open Anyway). The
+certificate, made once (Git Bash; keep the .p12 and its password, they're the identity):
+`MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:3072 -sha256 -days 7300 -nodes -subj
+"/CN=Estuary" -addext "keyUsage=critical,digitalSignature" -addext
+"extendedKeyUsage=critical,codeSigning" -addext "basicConstraints=critical,CA:false" -keyout
+estuary-mac.key -out estuary-mac.crt`, then `openssl pkcs12 -export -name Estuary -keypbe
+PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -inkey estuary-mac.key -in estuary-mac.crt -out
+estuary-mac.p12` (the older algorithms macOS's `security import` reads); the secret is the
+.p12 in base64. A new certificate is a new identity: Mac users would grant the permissions once
+more. jpackage refuses a Mac app version starting with 0, so until 1.0 the
 bundle's version is `1.0.<versionCode>`. Its Info.plist carries the microphone's and camera's
 usage text (`desktop/build.gradle.kts`): macOS ends an app that opens either without it.
 Building on Linux needs ALSA's headers (`libasound2-dev`, for the core's call audio),
