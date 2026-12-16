@@ -9,11 +9,10 @@ androidxAnnotation = "1.11.0"
 coreKtx = "1.19.1"
 lifecycle = "2.11.1"
 activityCompose = "1.13.0"
-# Compose 1.12.1, the last 1.12 BOM. 2026.11.x (Compose 1.13) needs compileSdk 37.1; stay on 1.12
-# until SDK Platform 37.1 is installed.
-composeBom = "2026.09.00"
-# Over the BOM's 1.4.0: the rich-text editor below is built against this Material 3 (alpha).
-material3 = "1.5.0-alpha22"
+# Compose 1.13.1 (needs compileSdk 37.1: SDK Platform 37.1, which AGP downloads when missing).
+composeBom = "2026.12.00"
+# The BOM's own Material 3 (the rich-text editor below was built against a 1.5.0 alpha).
+material3 = "1.5.0"
 # The rich-text (WYSIWYG) composer, Apache-2.0. 1.2.x needs Kotlin 2.4 and Compose 1.12.
 richEditor = "1.2.1"
 coroutines = "1.11.0"
@@ -42,9 +41,9 @@ materialColorUtilities = "4.0.5"
 # QR code scanning: CameraX for the preview and frames (Apache-2.0), ZXing to decode (Apache-2.0).
 camerax = "1.7.0"
 zxing = "3.5.4"
-# Images, and animated GIF/WebP (coil-gif) (Apache-2.0). 3.3.x is the last line built with
-# Kotlin 2.2; later ones need 2.3+.
-coil = "3.6.3"
+# Images, and animated GIF/WebP (coil-gif) (Apache-2.0). 3.7.x is built on Skiko 0.156, as Compose
+# Multiplatform 1.13 (3.6.x was 0.150, for 1.12).
+coil = "3.7.0"
 # Animated (Lottie) WhatsApp stickers (Apache-2.0).
 lottie = "6.7.1"
 # Video and voice note playback, the playback service (Apache-2.0).
@@ -62,10 +61,11 @@ unifiedPush = "3.3.6"
 # tink-android is the same library and version with its own shaded protobuf (Apache-2.0).
 tinkAndroid = "1.24.0"
 # Compose Multiplatform (Apache-2.0): the UI shared by the Android and desktop apps (shared/) and the
-# desktop app (desktop/). 1.12.x is built on Jetpack Compose 1.12, like composeBom above; on Android
-# its artifacts are Google's. Its Material 3 is versioned on its own (this one: the rich-text editor's).
-composeMultiplatform = "1.12.2"
-composeMultiplatformMaterial3 = "1.12.0-alpha03"
+# desktop app (desktop/). 1.13.x is built on Jetpack Compose 1.13, like composeBom above; on Android
+# its artifacts are Google's. Its Material 3 is versioned on its own. Libraries built for 1.12 (the
+# rich-text editor, maps, video) run on 1.13 unchanged.
+composeMultiplatform = "1.13.0"
+composeMultiplatformMaterial3 = "1.13.0"
 # Material icons stopped at 1.7.3 in Compose Multiplatform (the desktop's copy of material-icons-core).
 composeMultiplatformMaterialIcons = "1.7.3"
 # JetBrains' multiplatform builds of AndroidX lifecycle and Navigation 3, and of Material 3 adaptive.
@@ -76,13 +76,19 @@ jetbrainsMaterial3Adaptive = "1.3.0"
 # GStreamer installed on Linux). 0.11.4 is the last release for plain Compose windows (later ones
 # need the Nucleus framework). Its kotlinx-coroutines-test is excluded (desktop/build.gradle.kts).
 composeMediaPlayer = "0.11.4"
-# Desktop Lottie stickers (MIT), the lite variant (no expressions, like lottie-android). 2.3.x is
-# the line for Compose Multiplatform 1.12 (2.4 needs 1.13).
-compottie = "2.3.3"
+# Desktop Lottie stickers (MIT), the lite variant (no expressions, like lottie-android). 2.4.x is
+# the line for Compose Multiplatform 1.13.
+compottie = "2.4.0"
 # Desktop maps (BSD-3-Clause): MapLibre Native through its FFI and LWJGL, drawn with Vulkan into the
-# window's GPU surface. 0.20.x: 0.21 needs Compose Multiplatform 1.13, and its Windows ARM64
-# runtime carries an x64 C runtime. The runtime artifact is per OS and CPU (desktop/build.gradle.kts).
+# window's GPU surface. 0.20.x (built for Compose Multiplatform 1.12, runs on 1.13): 0.21's Windows
+# ARM64 runtime carries an x64 C runtime. The runtime artifact is per OS and CPU (desktop/build.gradle.kts).
 maplibreCompose = "0.20.0"
+# Desktop tray and system notifications (MIT): Nucleus's tray (the system's own menu: Windows,
+# the StatusNotifierItem tray on Linux, the macOS menu bar) and notifications (Windows toasts,
+# Freedesktop notifications, macOS User Notifications), with their JNI libraries for each OS and
+# CPU. Only these modules: the app keeps Compose's own application and windows. 3.0.x needs
+# Compose Multiplatform 1.13.
+nucleus = "3.0.8"
 junit = "4.13.2"
 junitVersion = "1.1.5"
 espressoCore = "3.5.1"
@@ -139,6 +145,8 @@ jna-platform = { group = "net.java.dev.jna", name = "jna-platform", version.ref 
 composemediaplayer = { group = "io.github.kdroidfilter", name = "composemediaplayer", version.ref = "composeMediaPlayer" }
 compottie-lite = { group = "io.github.alexzhirkevich", name = "compottie-lite", version.ref = "compottie" }
 maplibre-compose = { group = "org.maplibre.compose", name = "maplibre-compose", version.ref = "maplibreCompose" }
+nucleus-tray = { group = "dev.nucleusframework", name = "nucleus.tray", version.ref = "nucleus" }
+nucleus-notification = { group = "dev.nucleusframework", name = "nucleus.notification-common", version.ref = "nucleus" }
 cmp-runtime = { group = "org.jetbrains.compose.runtime", name = "runtime", version.ref = "composeMultiplatform" }
 cmp-foundation = { group = "org.jetbrains.compose.foundation", name = "foundation", version.ref = "composeMultiplatform" }
 cmp-ui = { group = "org.jetbrains.compose.ui", name = "ui", version.ref = "composeMultiplatform" }

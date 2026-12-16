@@ -86,8 +86,9 @@ LABEL org.opencontainers.image.source=https://github.com/estuary-chat/app
 
 # Keep these in step with gradle/libs.versions.toml (ndk) and readme.md › "Prerequisites".
 ARG ANDROID_NDK_VERSION=27.1.12297006
-# Platforms have minor versions now: the package is "platforms;android-37.0".
-ARG ANDROID_PLATFORM=android-37.0
+# Platforms have minor versions now: the package is "platforms;android-37.1" (compileSdk 37.1:
+# Jetpack Compose 1.13 needs it).
+ARG ANDROID_PLATFORM=android-37.1
 ARG ANDROID_BUILD_TOOLS=37.0.0
 ARG CMDLINE_TOOLS_BUILD=14742923
 

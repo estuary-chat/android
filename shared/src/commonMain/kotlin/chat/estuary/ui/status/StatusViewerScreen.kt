@@ -460,11 +460,10 @@ private fun ViewersSheet(update: StatusUpdate, onDismiss: () -> Unit) {
                         leadingContent = {
                             InitialsAvatar(viewer.name, viewer.userId, size = 40.dp, avatarUrl = viewer.avatarUrl, accountId = update.accountId)
                         },
-                        headlineContent = { Text(viewer.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(formatChatTimestamp(viewer.timestampMs)) },
                         trailingContent = viewer.reaction?.let { { Text(it, fontSize = 22.sp) } },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    )
+                    ) { Text(viewer.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
         }

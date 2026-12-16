@@ -95,15 +95,13 @@ fun AboutScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
             AboutWhatsNew()
             val links = LocalUriHandler.current
             ListItem(
-                headlineContent = { Text(stringResource(Res.string.about_privacy_policy)) },
                 supportingContent = { Text(PRIVACY_POLICY_URL.removePrefix("https://")) },
                 modifier = Modifier.clickable { links.openUri(PRIVACY_POLICY_URL) },
-            )
+            ) { Text(stringResource(Res.string.about_privacy_policy)) }
             ListItem(
-                headlineContent = { Text(stringResource(Res.string.licenses_title)) },
                 supportingContent = { Text(stringResource(Res.string.licenses_summary)) },
                 modifier = Modifier.clickable(onClick = onOpenLicenses),
-            )
+            ) { Text(stringResource(Res.string.licenses_title)) }
         }
     }
 }
@@ -156,10 +154,9 @@ fun LicensesScreen(onBack: () -> Unit) {
             }
             items(shown, key = { it.name + it.version }) { library ->
                 ListItem(
-                    headlineContent = { Text(if (library.version.isEmpty()) library.name else "${library.name} ${library.version}") },
                     supportingContent = { Text(library.license) },
                     modifier = Modifier.clickable { open = library },
-                )
+                ) { Text(if (library.version.isEmpty()) library.name else "${library.name} ${library.version}") }
             }
         }
         open?.let { library ->

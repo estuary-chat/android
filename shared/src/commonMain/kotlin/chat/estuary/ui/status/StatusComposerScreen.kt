@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
@@ -87,7 +90,8 @@ fun StatusComposerScreen(accountId: String, onBack: () -> Unit) {
     val audience by produceState<StatusAudience?>(null, accountId) {
         value = runCatching { app.core.get().whatsappStatusAudience(accountId) }.getOrDefault(StatusAudience.Unknown)
     }
-    var text by remember { mutableStateOf("") }
+    val textState = rememberTextFieldState()
+    val text = textState.text.toString()
     var background by remember { mutableIntStateOf(0) }
     var font by remember { mutableIntStateOf(0) }
     // A picked photo or video (its URI), posted with [caption] instead of the text.
@@ -147,8 +151,8 @@ fun StatusComposerScreen(accountId: String, onBack: () -> Unit) {
                     Text(stringResource(Res.string.status_text_hint), style = style.copy(color = Color.White.copy(alpha = 0.6f)))
                 }
                 BasicTextField(
-                    value = text,
-                    onValueChange = { text = it.take(700) },
+                    state = textState,
+                    inputTransformation = InputTransformation.maxLength(700),
                     textStyle = style,
                     cursorBrush = SolidColor(Color.White),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),

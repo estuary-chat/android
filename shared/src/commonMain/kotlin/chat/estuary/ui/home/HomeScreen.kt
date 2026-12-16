@@ -287,10 +287,9 @@ fun HomeScreen(
 @Composable
 private fun NewAction(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(title) },
         supportingContent = { Text(summary) },
         leadingContent = { Icon(icon, contentDescription = null) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp),
-    )
+    ) { Text(title) }
 }

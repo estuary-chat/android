@@ -195,70 +195,62 @@ fun SettingsScreen(
                 }
                 if (accounts.isNotEmpty()) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 ListItem(
-                    headlineContent = { Text(stringResource(Res.string.settings_add_account)) },
                     leadingContent = { Icon(Icons.Default.Add, contentDescription = null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClick = onAddAccount),
-                )
+                ) { Text(stringResource(Res.string.settings_add_account)) }
             }
 
             SectionTitle(stringResource(Res.string.settings_section_app))
             SettingsCard {
                 ListItem(
-                    headlineContent = { Text(stringResource(Res.string.settings_appearance_open)) },
                     supportingContent = { Text(stringResource(Res.string.settings_appearance_summary)) },
                     leadingContent = { Icon(painterResource(Res.drawable.ic_palette), contentDescription = null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClick = onOpenAppearance),
-                )
+                ) { Text(stringResource(Res.string.settings_appearance_open)) }
                 ListItem(
-                    headlineContent = { Text(stringResource(Res.string.preferences_title)) },
                     supportingContent = { Text(stringResource(Res.string.preferences_summary)) },
                     leadingContent = { Icon(Icons.Default.Settings, contentDescription = null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClick = onOpenPreferences),
-                )
+                ) { Text(stringResource(Res.string.preferences_title)) }
                 if (LocalApp.current.backup != null) {
                     ListItem(
-                        headlineContent = { Text(stringResource(Res.string.settings_backup)) },
                         supportingContent = { Text(stringResource(Res.string.settings_backup_summary)) },
                         leadingContent = { Icon(painterResource(Res.drawable.ic_backup), contentDescription = null) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable(onClick = onOpenBackup),
-                    )
+                    ) { Text(stringResource(Res.string.settings_backup)) }
                 }
                 ListItem(
-                    headlineContent = { Text(stringResource(Res.string.storage_title)) },
                     supportingContent = { Text(stringResource(Res.string.storage_settings_summary)) },
                     leadingContent = { Icon(painterResource(Res.drawable.ic_storage), contentDescription = null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClick = onOpenStorage),
-                )
+                ) { Text(stringResource(Res.string.storage_title)) }
             }
 
             SectionTitle(stringResource(Res.string.settings_section_messages))
             SettingsCard {
                 ListItem(
-                    headlineContent = { Text(stringResource(Res.string.starred_title)) },
                     supportingContent = { Text(stringResource(Res.string.starred_summary)) },
                     leadingContent = { Icon(Icons.Default.Star, contentDescription = null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClick = onOpenStarred),
-                )
+                ) { Text(stringResource(Res.string.starred_title)) }
                 ListItem(
-                    headlineContent = { Text(stringResource(Res.string.events_title)) },
                     supportingContent = { Text(stringResource(Res.string.events_summary)) },
                     leadingContent = { Icon(painterResource(Res.drawable.ic_schedule), contentDescription = null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClick = onOpenEvents),
-                )
+                ) { Text(stringResource(Res.string.events_title)) }
                 ListItem(
-                    headlineContent = { Text(stringResource(Res.string.packs_title)) },
                     supportingContent = { Text(stringResource(Res.string.packs_summary)) },
                     leadingContent = { Icon(painterResource(Res.drawable.ic_sticker), contentDescription = null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClick = onOpenPacks),
-                )
+                ) { Text(stringResource(Res.string.packs_title)) }
             }
 
             LocalApp.current.platformSettings.BackgroundSection()
@@ -266,19 +258,17 @@ fun SettingsScreen(
             SectionTitle(stringResource(Res.string.settings_about))
             SettingsCard {
                 ListItem(
-                    headlineContent = { Text(stringResource(Res.string.about_title)) },
                     supportingContent = { Text(stringResource(Res.string.about_summary)) },
                     leadingContent = { Icon(Icons.Default.Info, contentDescription = null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClick = onOpenAbout),
-                )
+                ) { Text(stringResource(Res.string.about_title)) }
                 ListItem(
-                    headlineContent = { Text(stringResource(Res.string.settings_diagnostics)) },
                     supportingContent = { Text(stringResource(Res.string.settings_diagnostics_summary)) },
                     leadingContent = { Icon(Icons.Default.Build, contentDescription = null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClick = onOpenDiagnostics),
-                )
+                ) { Text(stringResource(Res.string.settings_diagnostics)) }
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -331,13 +321,12 @@ fun PhoneContactsRow(phonebook: Phonebook) {
         if (value && !permitted) ask.request() else phonebook.setEnabled(value)
     }
     ListItem(
-        headlineContent = { Text(stringResource(Res.string.settings_phone_contacts)) },
         supportingContent = { Text(stringResource(Res.string.settings_phone_contacts_summary)) },
         leadingContent = { Icon(Icons.Default.Person, contentDescription = null) },
         trailingContent = { Switch(checked = on, onCheckedChange = toggle) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable { toggle(!on) },
-    )
+    ) { Text(stringResource(Res.string.settings_phone_contacts)) }
 }
 
 /** An account in one line (avatar, name, network and status); tap to show details and actions. */

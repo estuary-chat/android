@@ -204,7 +204,12 @@ pub(crate) fn map_build_error(error: ClientBuildError) -> CoreError {
             CoreError::invalid_argument("not a valid server name or address")
         }
         ClientBuildError::SqliteStore(_) => CoreError::storage(error.to_string()),
-        _ => CoreError::network(format!("cannot reach the homeserver: {error}")),
+        _ => {
+            // With its causes: the outermost ("error sending request") doesn't say why.
+            let reason = estuary_base::error::error_chain(&error);
+            warn!("cannot reach the homeserver: {reason}");
+            CoreError::network(format!("cannot reach the homeserver: {reason}"))
+        }
     }
 }
 

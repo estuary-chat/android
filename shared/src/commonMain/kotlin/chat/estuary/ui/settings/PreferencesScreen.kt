@@ -133,6 +133,7 @@ fun PreferencesScreen(onBack: () -> Unit) {
                     onSelect = { choice -> store.update { it.copy(reactionNotifications = choice) } },
                 )
                 LocalApp.current.platformSettings.PushRow(prefs, store)
+                LocalApp.current.platformSettings.BadgeRow(prefs, store)
             }
 
             SectionTitle(stringResource(Res.string.prefs_section_privacy))
@@ -317,17 +318,15 @@ private fun CallRows(prefs: AppPrefs, store: AppPrefsStore) {
     // Calls in Estuary are a risk WhatsApp may act on: said once, before they're turned on.
     var confirmEstuary by remember { mutableStateOf<WhatsAppCallOption?>(null) }
     ListItem(
-        headlineContent = { Text(stringResource(Res.string.prefs_whatsapp_call_button)) },
         supportingContent = { Text(stringResource(Res.string.prefs_whatsapp_call_button_summary)) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    )
+    ) { Text(stringResource(Res.string.prefs_whatsapp_call_button)) }
     val options = prefs.whatsAppCallOptions
     WhatsAppCallOption.entries.forEach { option ->
         val on = option in options
         // One at least: the button has to do something.
         val canChange = !on || options.size > 1
         ListItem(
-            headlineContent = { Text(stringResource(whatsAppCallOptionLabel(option))) },
             supportingContent = whatsAppCallOptionSummary(option)?.let { { Text(stringResource(it)) } },
             leadingContent = { Checkbox(checked = on, onCheckedChange = null, enabled = canChange) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -339,7 +338,7 @@ private fun CallRows(prefs: AppPrefs, store: AppPrefsStore) {
                     store.update { it.copy(whatsAppCallOptions = if (checked) it.whatsAppCallOptions + option else it.whatsAppCallOptions - option) }
                 }
             },
-        )
+        ) { Text(stringResource(whatsAppCallOptionLabel(option))) }
     }
     if (inEstuary) {
         SwitchRow(
@@ -456,12 +455,11 @@ fun SwitchRow(
     enabled: Boolean = true,
 ) {
     ListItem(
-        headlineContent = { Text(title) },
         supportingContent = { Text(summary) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-    )
+    ) { Text(title) }
 }
 
 /** A setting with a few choices: the current one at the end of the row; tap for the others. */
@@ -476,7 +474,6 @@ fun <T> ChoiceRow(
 ) {
     var open by remember { mutableStateOf(false) }
     ListItem(
-        headlineContent = { Text(title) },
         supportingContent = { Text(summary) },
         trailingContent = {
             Box {
@@ -504,7 +501,7 @@ fun <T> ChoiceRow(
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(role = Role.DropdownList) { open = true },
-    )
+    ) { Text(title) }
 }
 
 /** A waving hand in each skin tone; the chosen one is used wherever an emoji has tones. */

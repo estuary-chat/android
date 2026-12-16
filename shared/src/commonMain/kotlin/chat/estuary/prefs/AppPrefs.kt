@@ -32,6 +32,12 @@ enum class ReactionNotifications {
 /** The tab the app opens on. */
 enum class StartTab { Chats, Spaces }
 
+/**
+ * What the desktop app's taskbar (or Dock) icon shows while there are unread chats, muted and
+ * archived ones left out. Where the system shows only numbers (Linux), [Dot] shows the chats.
+ */
+enum class TaskbarBadge { UnreadChats, UnreadMessages, Dot, Off }
+
 /** The order of the Spaces tab. */
 enum class SpaceSort {
     /** The space with the latest message in any of its chats first. */
@@ -200,6 +206,8 @@ data class AppPrefs(
      * their own). Off until turned on: until then nothing about channels is fetched.
      */
     val whatsAppChannels: Boolean = false,
+    /** The desktop: the unread count on the taskbar icon. */
+    val taskbarBadge: TaskbarBadge = TaskbarBadge.UnreadChats,
     /**
      * A space's (Matrix) or community's (WhatsApp) chats show under one row for it in the Chats
      * list, unless [spaceGrouping] says otherwise for that space.
@@ -313,6 +321,8 @@ class AppPrefsStore(private val stored: KeyValueStore, private val defaults: App
             showChatSpace = bool("show_chat_space", defaults.showChatSpace),
             whatsAppStatus = bool("whatsapp_status", defaults.whatsAppStatus),
             whatsAppChannels = bool("whatsapp_channels", defaults.whatsAppChannels),
+            taskbarBadge = stored.getString("taskbar_badge")
+                ?.let { name -> TaskbarBadge.entries.firstOrNull { it.name == name } } ?: defaults.taskbarBadge,
             groupSpaceChats = bool("group_space_chats", defaults.groupSpaceChats),
             spaceGrouping = stored.getStringSet("grouped_spaces").orEmpty().associateWith { true } +
                 stored.getStringSet("ungrouped_spaces").orEmpty().associateWith { false },
@@ -387,6 +397,7 @@ class AppPrefsStore(private val stored: KeyValueStore, private val defaults: App
         putBoolean("show_chat_space", p.showChatSpace)
         putBoolean("whatsapp_status", p.whatsAppStatus)
         putBoolean("whatsapp_channels", p.whatsAppChannels)
+        putString("taskbar_badge", p.taskbarBadge.name)
         putBoolean("group_space_chats", p.groupSpaceChats)
         putStringSet("grouped_spaces", p.spaceGrouping.filterValues { it }.keys.toSet())
         putStringSet("ungrouped_spaces", p.spaceGrouping.filterValues { !it }.keys.toSet())

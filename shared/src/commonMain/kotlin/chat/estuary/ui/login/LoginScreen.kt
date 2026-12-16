@@ -1,6 +1,7 @@
 package chat.estuary.ui.login
 
 import chat.estuary.app.LocalApp
+import chat.estuary.ui.common.PasswordField
 import chat.estuary.ui.common.AppBackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.AnimatedContent
@@ -35,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import chat.estuary.core.NetworkKind
@@ -226,16 +226,13 @@ private fun PasswordForm(state: LoginUiState, viewModel: LoginViewModel, enabled
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        PasswordField(
             value = state.password,
             onValueChange = viewModel::onPasswordChange,
-            label = { Text(stringResource(Res.string.login_password)) },
+            label = stringResource(Res.string.login_password),
             leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-            singleLine = true,
             enabled = enabled && !signingIn,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { viewModel.signInWithPassword() }),
+            onDone = { viewModel.signInWithPassword() },
             modifier = Modifier.fillMaxWidth(),
         )
         BusyButton(

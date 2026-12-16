@@ -1,6 +1,7 @@
 package chat.estuary.ui.security
 
 import androidx.compose.ui.platform.LocalUriHandler
+import chat.estuary.ui.common.PasswordField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import chat.estuary.app.LocalApp
@@ -304,15 +305,12 @@ private fun ResetAuth(auth: IdentityResetAuth, busy: Boolean, viewModel: Securit
         IdentityResetAuth.Password -> {
             var password by rememberSaveable { mutableStateOf("") }
             Text(stringResource(Res.string.security_reset_password), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-            OutlinedTextField(
+            PasswordField(
                 value = password,
                 onValueChange = { password = it },
-                label = { Text(stringResource(Res.string.security_password)) },
-                singleLine = true,
+                label = stringResource(Res.string.security_password),
                 enabled = !busy,
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (password.isNotEmpty()) viewModel.confirmReset(password) }),
+                onDone = { if (password.isNotEmpty()) viewModel.confirmReset(password) },
                 modifier = Modifier.fillMaxWidth(),
             )
             BusyButton(stringResource(Res.string.security_reset_confirm), busy, enabled = password.isNotEmpty()) {

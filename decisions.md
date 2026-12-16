@@ -103,8 +103,10 @@ shared/                 Gradle module :shared (Kotlin Multiplatform): what the A
                         platform-only settings rows (battery, push, app lock)
 desktop/                Gradle module :desktop, the desktop app (Compose for Desktop): its window
                         (title bar in the app's colours on Windows 11 through DWM), tray icon
-                        (closing the window keeps Estuary running there; message notifications
-                        as the tray's toasts, from the shared MessageNotifier), one instance per
+                        with the system's own menu (Nucleus; closing the window keeps Estuary
+                        running there; notifications muted for a while from it), message
+                        notifications as the system's own (Nucleus; from the shared
+                        MessageNotifier), the unread count on the taskbar icon, one instance per
                         data folder (a lock file; a second launch shows the first's window), data
                         folders and store key (DPAPI on Windows, the keyring on Linux), chats in
                         windows of their own (a chat's top bar), the call window, starting with
@@ -824,9 +826,17 @@ messages keep bold, italic, strikethrough and code, with spoilers hidden and eve
 plain text (`notifications/NotificationContent.kt`). `MessageNotifier` itself is shared
 (`shared/…/notifications/`): what to notify, when to take it away and how often to alert are the
 same everywhere, and each platform posts through `ChatNotifications` (Android's conversation
-notifications; on the desktop one toast per alerting update, plain text, without pictures, which
-AWT's tray toasts can't show; clicking the tray icon or a toast opens the latest unread chat
-notified).
+notifications; on the desktop the system's own, through Nucleus: Windows toasts, Freedesktop
+notifications on Linux, User Notifications on macOS. One per chat with its latest message, plain
+text, taken away when the chat is read; clicking one opens its chat, clicking the tray icon the
+latest unread chat notified). Windows shows toasts only from an app with an identity: the MSIX's
+package, or the installed app's Start menu shortcut (Estuary › Estuary, which the installers make
+since 0.7.1) carrying the app's id `chat.estuary.desktop`, which Nucleus puts on it at start-up
+(`desktop/…/SystemNotifications.kt`). Runs from Gradle find it only once an installed Estuary
+has run; until then their notifications show in the window. The tray menu mutes them for 1 hour,
+8 hours or until 8 tomorrow morning (calls still ring). The taskbar icon (Windows: an overlay on
+the button; macOS: the Dock; Linux: launchers that read Unity's count) shows unread chats,
+unread messages or a dot (Preferences › Notifications), muted and archived chats left out.
 
 ### Privacy and updates
 
@@ -904,7 +914,7 @@ The call button in a chat's top bar (and "Call" as a chat-list swipe) works per 
     up to 1920 pixels at 15 fps, published as a shared screen; not shown back to us). No camera
     choice yet. Calls ring in a small window over the
     others with a generated ring tone (`calls/CallRinger.kt`, `desktop/…/RingingWindow.kt`);
-    closing it stops ringing here without declining, and a missed call is a tray toast. The
+    closing it stops ringing here without declining, and a missed call is a notification. The
     bindings are the same everywhere, so Android's core has these too, answering "unsupported". Windows builds link the C runtime statically (`+crt-static` in
     `rust/.cargo/config.toml`, as the prebuilt WebRTC is built), and the prebuilt's headers want
     Windows SDK 10.0.26100: with an older SDK, `CL=-DNTDDI_WIN11_GE=0x0A000010` (set there too)
@@ -1279,8 +1289,8 @@ Android (exact versions in `gradle/libs.versions.toml`):
 | AndroidX Browser (Custom Tabs) | 1.10.0 | Apache-2.0 |
 | AndroidX Biometric (app lock; 1.1.0 is the latest stable, 1.4.0 is a release candidate) | 1.1.0 | Apache-2.0 |
 | AndroidX Fragment (BiometricPrompt needs a FragmentActivity) | 1.9.1 | Apache-2.0 |
-| Compose BOM (Compose 1.12.1) | 2026.09.00 | Apache-2.0 |
-| Material 3 (over the BOM's 1.4.0, for the rich-text editor) | 1.5.0-alpha22 | Apache-2.0 |
+| Compose BOM (Compose 1.13.1) | 2026.12.00 | Apache-2.0 |
+| Material 3 (the BOM's) | 1.5.0 | Apache-2.0 |
 | compose-rich-editor (rich-text composer) | 1.2.1 | Apache-2.0 |
 | └ ksoup-html 0.6.0, JetBrains markdown 0.7.9, Compose Material (M2) 1.12 | | Apache-2.0 |
 | kotlinx-coroutines | 1.11.0 | Apache-2.0 |
@@ -1296,7 +1306,7 @@ Android (exact versions in `gradle/libs.versions.toml`):
 | CameraX (camera2, lifecycle, view), for the QR scanner | 1.7.0 | Apache-2.0 |
 | ZXing core (QR decoding) | 3.5.4 | Apache-2.0 |
 | emoji lists of AndroidX emoji2-emojipicker 1.7.0 (bundled as data in `shared/…/composeResources/files/emoji`, the library itself not used) | 1.7.0 | Apache-2.0 |
-| Coil (images; 3.6.x is built on Skiko 0.150, as Compose Multiplatform 1.12; 3.7 wants 0.156) | 3.6.3 | Apache-2.0 |
+| Coil (images; 3.7.x is built on Skiko 0.156, as Compose Multiplatform 1.13) | 3.7.0 | Apache-2.0 |
 | media3 (exoplayer, ui, session, transformer, effect) | 1.11.1 | Apache-2.0 |
 | firebase-messaging (Matrix push) | 26.0.3 | Apache-2.0 |
 | └ Google Play services client libraries | | Android SDK License |
@@ -1316,13 +1326,15 @@ Desktop only (`desktop/`, also in `gradle/libs.versions.toml`):
 
 | Library | Version | License |
 |---|---|---|
-| Compose Multiplatform (desktop window, Skiko) | 1.12.2 | Apache-2.0 |
+| Compose Multiplatform (desktop window, Skiko 0.156) and its Material 3 | 1.13.0 / 1.13.0 | Apache-2.0 |
+| Nucleus tray and notifications (nucleus.tray, nucleus.notification-common and its Windows, Linux and macOS backends; core-runtime, darkmode-detector, freedesktop-icons; JNI libraries for each OS and CPU; 3.0.x needs Compose 1.13) | 3.0.8 | MIT |
+| └ stb_image, stb_image_resize2 (in the Linux tray library) | | MIT |
 | JNA (jna, jna-platform: the core, DPAPI, libsecret, DWM) | 5.19.1 | Apache-2.0 / LGPL-2.1 (used under Apache-2.0) |
 | ComposeMediaPlayer (video through the system's Media Foundation or GStreamer; the last release for plain Compose windows; its kotlinx-coroutines-test excluded) | 0.11.4 | MIT |
 | └ FileKit (filekit-core) 0.14.2, kotlinx-io 0.9.0; lifts kotlinx-datetime to 0.8.0 and kotlinx-serialization to 1.11.0 on the desktop | | MIT / Apache-2.0 |
-| Compottie lite (Lottie stickers; 2.3.x is the line for Compose 1.12) | 2.3.3 | MIT |
+| Compottie lite (Lottie stickers; 2.4.x is the line for Compose 1.13) | 2.4.0 | MIT |
 | └ Keight (keight-core) 0.0.07, Okio 3.16.4 | | MIT / Apache-2.0 |
-| MapLibre Compose (maps; 0.21 needs Compose 1.13 and its Windows ARM64 runtime carries an x64 C runtime) | 0.20.0 | BSD-3-Clause |
+| MapLibre Compose (maps; built for Compose 1.12, runs on 1.13; 0.21's Windows ARM64 runtime carries an x64 C runtime) | 0.20.0 | BSD-3-Clause |
 | └ MapLibre Native FFI 0.202610.0 (the Vulkan runtime for this CPU; its bundled notices are copied into the licence list), LWJGL 3.4.2, spatial-k 0.8.0, dbus-java 5.2.2 (Linux), htmlconverter 1.1.1 | | BSD-2-Clause and others / BSD-3-Clause / MIT / MIT / Apache-2.0 |
 | Java runtime in the installers (jlink, from the JDK that builds them) | 25 | GPL-2.0 with the Classpath Exception |
 
@@ -1338,12 +1350,13 @@ The font lives in `assets/` rather than `res/font/`: Compose only applies a vari
 reliably to asset fonts on recent Android versions.
 
 material-color-utilities is still on 4.0.x, the last line built for Kotlin 2.2; the app is on
-Kotlin 2.4 now, so it can move up (not done yet). Coil moved to 3.6.3 for the desktop: 3.3 was
-built on Skiko 0.9, which Compose Multiplatform 1.12's Skiko 0.150 replaces (its compatibility
-check warned).
+Kotlin 2.4 now, so it can move up (not done yet). Coil follows Compose Multiplatform's Skiko
+(3.7.x and Skiko 0.156 for Compose 1.13); an older Coil makes its compatibility check warn.
 
-Compose BOM 2026.11.x (Compose 1.13) needs compileSdk 37.1; install SDK Platform 37.1 before
-bumping it.
+Compose 1.13 (BOM 2026.12.00, Compose Multiplatform 1.13.0) needs compileSdk 37.1 (all three
+Android modules): AGP downloads SDK Platform 37.1 when it's missing, and the CI image installs it
+(ci/Dockerfile). The rich-text editor, MapLibre Compose and ComposeMediaPlayer are built for
+Compose 1.12 and run on 1.13 unchanged.
 
 ## Known limitations
 

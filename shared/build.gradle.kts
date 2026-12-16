@@ -18,7 +18,10 @@ plugins {
 kotlin {
     android {
         namespace = "chat.estuary.shared"
-        compileSdk = 37
+        // 37.1, like the app's (Jetpack Compose 1.13 needs it).
+        compileSdk {
+            version = release(37) { minorApiLevel = 1 }
+        }
         minSdk = 31
         // Bytecode for Java 11, like the app's: its code inlines this module's inline functions.
         compilerOptions {

@@ -20,8 +20,9 @@ val keystoreProperties: Properties? = rootDir.resolve("keystore.properties")
 
 android {
     namespace = "chat.estuary"
+    // 37.1: Jetpack Compose 1.13 needs it.
     compileSdk {
-        version = release(37)
+        version = release(37) { minorApiLevel = 1 }
     }
     ndkVersion = libs.versions.ndk.get()
 

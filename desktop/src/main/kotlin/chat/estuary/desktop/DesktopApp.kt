@@ -27,6 +27,15 @@ import chat.estuary.ui.timeline.Drafts
 import chat.estuary.ui.timeline.PollDrafts
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import chat.estuary.core.InboxQuery
+import chat.estuary.core.inboxFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import chat.estuary.prefs.AppPrefs
 import chat.estuary.prefs.AppPrefsStore
 import chat.estuary.prefs.PropertiesFileStore
@@ -100,8 +109,20 @@ internal class DesktopApp : AppServices, AppRequests by AppRequestsState() {
         ScheduledMessages(store("scheduled_messages"), core, TimerWakeups(appScope) { scheduled.sendDue() })
     }
 
-    /** Message notifications as toasts from the tray icon (see Main.kt). */
-    val notifications = DesktopNotifications(appScope, prefs)
+    /** Message notifications: the system's own (SystemNotifications), muted from the tray. */
+    val notifications = DesktopNotifications(appScope, prefs, store("desktop"))
+
+    /**
+     * The unread chats and messages for the taskbar icon's count (TaskbarBadge.kt): chats with
+     * unread messages, marked unread or invitations, muted and archived (low-priority) ones left
+     * out. Followed while the app runs.
+     */
+    val unreadTotals: StateFlow<UnreadTotals> = flow {
+        emitAll(core.get().inboxFlow(InboxQuery(unreadOnly = true), limit = Int.MAX_VALUE))
+    }
+        .map { page -> UnreadTotals.of(page.chats) }
+        .catch { emit(UnreadTotals()) }
+        .stateIn(appScope, SharingStarted.Eagerly, UnreadTotals())
 
     private val messageNotifier =
         MessageNotifier(core, notifications, visibleChats, prefs, isLocked = { chatLock.isLocked(it) })

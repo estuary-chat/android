@@ -103,17 +103,15 @@ fun ScheduleSendDialog(onPick: (Long) -> Unit, onDismiss: () -> Unit) {
                 val item = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
                 choices.forEach { (label, at) ->
                     ListItem(
-                        headlineContent = { Text(stringResource(label)) },
                         supportingContent = { Text(scheduledTime(at)) },
                         colors = item,
                         modifier = Modifier.clickable { onPick(at) },
-                    )
+                    ) { Text(stringResource(label)) }
                 }
                 ListItem(
-                    headlineContent = { Text(stringResource(Res.string.schedule_custom)) },
                     colors = item,
                     modifier = Modifier.clickable { custom = true },
-                )
+                ) { Text(stringResource(Res.string.schedule_custom)) }
                 Text(
                     stringResource(Res.string.schedule_note),
                     style = MaterialTheme.typography.bodySmall,
@@ -122,11 +120,10 @@ fun ScheduleSendDialog(onPick: (Long) -> Unit, onDismiss: () -> Unit) {
                 )
                 if (!scheduled.exact) {
                     ListItem(
-                        headlineContent = { Text(stringResource(Res.string.schedule_exact)) },
                         supportingContent = { Text(stringResource(Res.string.schedule_exact_summary)) },
                         colors = item,
                         modifier = Modifier.clickable { scheduled.requestExact() },
-                    )
+                    ) { Text(stringResource(Res.string.schedule_exact)) }
                 }
             }
         },

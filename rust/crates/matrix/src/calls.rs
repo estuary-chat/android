@@ -688,7 +688,12 @@ async fn livekit_token(
         .body(body.to_string())
         .send()
         .await
-        .map_err(|e| CoreError::network(format!("cannot reach the call server: {e}")))?;
+        .map_err(|e| {
+            CoreError::network(format!(
+                "cannot reach the call server: {}",
+                estuary_base::error::error_chain(&e)
+            ))
+        })?;
     let status = response.status();
     if !status.is_success() {
         return Err(CoreError::network(format!(

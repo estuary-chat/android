@@ -85,3 +85,38 @@ impl CoreError {
         }
     }
 }
+
+/// [error] with each of its causes, joined by ": ". Many errors show only their outermost layer
+/// ("error sending request for url (…)") and keep why in their sources (a refused certificate,
+/// a failed name lookup); duplicates of a layer already shown are left out.
+pub fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let shown = cause.to_string();
+        if !shown.is_empty() && !text.contains(&shown) {
+            text.push_str(": ");
+            text.push_str(&shown);
+        }
+        source = cause.source();
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, thiserror::Error)]
+    #[error("outer")]
+    struct Outer(#[source] Inner);
+
+    #[derive(Debug, thiserror::Error)]
+    #[error("inner cause")]
+    struct Inner;
+
+    #[test]
+    fn chains_show_every_cause() {
+        assert_eq!(error_chain(&Outer(Inner)), "outer: inner cause");
+    }
+}

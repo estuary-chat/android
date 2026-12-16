@@ -124,6 +124,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -332,7 +336,8 @@ private fun TimelineContent(
     LaunchedEffect(Unit) {
         app.shortcuts.collect { if (it == Shortcut.SearchInChat) searchOpen = true }
     }
-    var searchText by rememberSaveable { mutableStateOf("") }
+    val searchState = rememberTextFieldState()
+    val searchText = searchState.text.toString()
     LaunchedEffect(searchText, searchOpen) {
         if (!searchOpen) return@LaunchedEffect
         kotlinx.coroutines.delay(300)
@@ -475,7 +480,7 @@ private fun TimelineContent(
                     navigationIcon = {
                         IconButton(onClick = {
                             searchOpen = false
-                            searchText = ""
+                            searchState.clearText()
                             viewModel.clearSearch()
                         }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.action_back)) }
                     },
@@ -483,13 +488,12 @@ private fun TimelineContent(
                         val focus = remember { FocusRequester() }
                         LaunchedEffect(Unit) { focus.requestFocus() }
                         BasicTextField(
-                            value = searchText,
-                            onValueChange = { searchText = it },
-                            singleLine = true,
+                            state = searchState,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             textStyle = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                            decorationBox = { field ->
+                            decorator = TextFieldDecorator { field ->
                                 Box {
                                     if (searchText.isEmpty()) {
                                         Text(
@@ -739,7 +743,7 @@ private fun TimelineContent(
                 state.searching,
                 onOpen = { hit ->
                     searchOpen = false
-                    searchText = ""
+                    searchState.clearText()
                     viewModel.clearSearch()
                     app.pendingFocus.value = chat to hit.eventId
                 },
@@ -798,9 +802,7 @@ private fun TimelineList(
     looks: BubbleLooks = BubbleLooks(),
 ) {
     val platform = LocalApp.current.platform
-    // Messages a screen ahead (and half a screen back) stay composed and laid out, so scrolling
-    // shows them ready rather than building each as it comes into view.
-    val listState = rememberLazyListState(cacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.5f))
+    val listState = rememberLazyListState()
     val listScope = rememberCoroutineScope()
     var history by remember { mutableStateOf<List<EditVersion>?>(null) }
     var source by remember { mutableStateOf<String?>(null) }
@@ -1094,6 +1096,9 @@ private fun TimelineList(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
+            // Messages a screen ahead (and half a screen back) stay composed and laid out, so
+            // scrolling shows them ready rather than building each as it comes into view.
+            cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.5f) },
             reverseLayout = true,
             contentPadding = remember(padding) { ScaffoldPadding(padding, start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp) },
             modifier = Modifier
@@ -2650,14 +2655,13 @@ private fun AttachSheet(
                 ),
             ).forEach { (icon, label, action) ->
                 androidx.compose.material3.ListItem(
-                    headlineContent = { Text(stringResource(label)) },
                     leadingContent = { Icon(painterResource(icon), null) },
                     colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                     modifier = Modifier.clickable {
                         onDismiss()
                         action()
                     },
-                )
+                ) { Text(stringResource(label)) }
             }
         }
     }
