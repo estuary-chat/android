@@ -109,8 +109,19 @@ jobs:
           sudo sqlite3 "$db" "SELECT service, client, auth_value FROM access WHERE client LIKE '%RemoteManagement%' OR client LIKE '%screensharing%' OR client LIKE '%RemoteDesktop%';" || true
           sudo killall tccd 2>/dev/null || true
           sudo "$kickstart" -restart -agent -console > /dev/null
-          # No screen saver or display sleep (caffeinate as well: virtual Macs ignore some of it).
-          defaults -currentHost write com.apple.screensaver idleTime 0
+          # The screen is the session of the account logged in at the console (on these runners
+          # `anka`, not `runner`, which runs the job), and it's locked: that account's password
+          # becomes the VNC password, to unlock it with, and it doesn't lock again.
+          console_user="$(stat -f%Su /dev/console)"
+          echo "The screen's account: $console_user"
+          echo "CONSOLE_USER=$console_user" >> "$GITHUB_ENV"
+          if [ "$console_user" != root ]; then
+            sudo dscl . -passwd "/Users/$console_user" "$VNC_PASSWORD"
+            as_console() { sudo launchctl asuser "$(id -u "$console_user")" sudo -u "$console_user" "$@"; }
+            as_console defaults -currentHost write com.apple.screensaver idleTime 0 || true
+            as_console sysadminctl -screenLock off -password "$VNC_PASSWORD" || echo "::warning::The screen lock stays on"
+          fi
+          # No display sleep (caffeinate as well: virtual Macs ignore some of it).
           sudo pmset -a displaysleep 0 sleep 0 || true
           nohup caffeinate -dimsu > /dev/null 2>&1 &
           for _ in $(seq 1 15); do
@@ -120,10 +131,17 @@ jobs:
           sudo lsof -nP -iTCP:5900 -sTCP:LISTEN || { echo "::error::Screen Sharing isn't listening on port 5900"; exit 1; }
 
       # Estuary on screen before the (slow, on macOS) Tailscale step, and what the screen shows
-      # then: the welcome screen, nothing of anyone's (a download of the run, kept 3 days).
+      # then (the lock screen, or Estuary's welcome screen: nothing of anyone's; a download of the
+      # run, kept 3 days). Unlock the screen with the VNC password.
       - name: Open Estuary
         run: |
-          open -a /Applications/Estuary.app || echo "::warning::Estuary didn't start; open it from Applications"
+          # In the screen's session (as its account), where it can show.
+          if [ -n "${CONSOLE_USER:-}" ] && [ "$CONSOLE_USER" != root ] && [ "$CONSOLE_USER" != "$(id -un)" ]; then
+            sudo launchctl asuser "$(id -u "$CONSOLE_USER")" sudo -u "$CONSOLE_USER" open -a /Applications/Estuary.app \
+              || echo "::warning::Estuary didn't start; open it from Applications"
+          else
+            open -a /Applications/Estuary.app || echo "::warning::Estuary didn't start; open it from Applications"
+          fi
           sleep 20
           mkdir -p session
           screencapture -x session/screen.png || echo "::warning::No screenshot"
