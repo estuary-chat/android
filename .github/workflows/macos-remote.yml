@@ -3,7 +3,8 @@
 # as asked. Then the runner is wiped. Started by hand: Actions › macOS remote session › Run
 # workflow (GitHub offers that button only for workflows on the default branch).
 #
-# Needs two repository secrets (Settings › Secrets and variables › Actions):
+# Needs two secrets in the macos-test environment (Settings › Environments › macos-test), which
+# only this workflow uses:
 #   TS_AUTHKEY        a Tailscale auth key (ephemeral; one-time or reusable) of the tailnet the
 #                     computer you connect from is in
 #   MAC_VNC_PASSWORD  the screen-sharing password, up to 8 characters (VNC's own limit)
@@ -36,6 +37,8 @@ concurrency:
 jobs:
   session:
     runs-on: macos-15
+    # Its secrets: TS_AUTHKEY and MAC_VNC_PASSWORD.
+    environment: macos-test
     timeout-minutes: 330
     defaults:
       run:
