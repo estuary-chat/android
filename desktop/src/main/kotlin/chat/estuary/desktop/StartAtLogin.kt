@@ -89,6 +89,26 @@ internal object StartAtLogin {
         }
         true
     }.getOrDefault(false)
+
+    /**
+     * Points an entry whose launcher is gone at this one: the entry keeps the path it was made
+     * with, and 0.7.2's installer moved the app (to %LOCALAPPDATA%\Estuary App), as a newer
+     * AppImage is often a new file. An entry naming a launcher that's still there (another copy
+     * of Estuary) is left alone. Not for the MSIX, whose startup task names no path.
+     */
+    fun refresh() {
+        if (byWindows || !isOn() || DesktopPaths.launcher == null) return
+        val command = runCatching {
+            when {
+                DesktopPaths.isWindows -> Advapi32Util.registryGetStringValue(WinReg.HKEY_CURRENT_USER, RUN_KEY, NAME)
+                DesktopPaths.isLinux -> autostartFile().readLines().firstOrNull { it.startsWith("Exec=") }?.removePrefix("Exec=")
+                else -> null
+            }
+        }.getOrNull() ?: return
+        // "<launcher>" --background
+        val launcher = command.substringAfter('"', "").substringBefore('"')
+        if (launcher.isEmpty() || !File(launcher).exists()) set(true)
+    }
 }
 
 /** The MSIX package Estuary runs from, if it does (Windows). */

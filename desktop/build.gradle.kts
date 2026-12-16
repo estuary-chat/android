@@ -2,6 +2,7 @@ import chat.estuary.build.AppImageTask
 import chat.estuary.build.MsixTask
 import chat.estuary.build.WindowsPe
 import chat.estuary.build.WindowsSigning
+import chat.estuary.build.hostLibraryFileName
 import javax.inject.Inject
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
@@ -9,7 +10,7 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 // the Android app. `./gradlew :desktop:run` starts it with the Rust core built for this computer.
 //
 // Installers for this computer's system: `./gradlew :desktop:packageMsi` / `packageExe` (Windows),
-// `packageDeb` / `packageRpm` / `packageAppImageFile` (Linux; `packageAppImage` is its folder);
+// `packageDeb` / `packageRpm` / `packageAppImageFile` (Linux);
 // `createDistributable` makes the app's folder alone. They bundle the dev-profile core unless `-Pestuary.desktopCore=release` (slow:
 // fat LTO; what releases use). Output: desktop/build/compose/binaries/main/.
 plugins {
@@ -112,7 +113,8 @@ compose.desktop {
             // No DMG here: CI (release.yml, macos.yml) signs the app from createDistributable ad hoc
             // and packs it with hdiutil (packageDmg would leave it unsigned, which Apple silicon
             // refuses to run).
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage)
+            // No AppImage either: packageAppImageFile packs createDistributable's folder (below).
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "Estuary"
             packageVersion = appVersion
             description = "Matrix and WhatsApp chats in one inbox"
@@ -129,6 +131,16 @@ compose.desktop {
                 iconFile.set(layout.buildDirectory.file("icons/estuary.ico"))
                 // In the user's own folders: no administrator needed to install or update.
                 perUserInstall = true
+                // The program in %LOCALAPPDATA%\Estuary App, apart from the app's data in
+                // %LOCALAPPDATA%\Estuary (DesktopPaths; the MSIX's too). jpackage's uninstall deletes
+                // the install folder with everything in it, and an update uninstalls the old version
+                // first: until 0.7.2, when both were one folder, every update and uninstall deleted
+                // the data. Not %LOCALAPPDATA%\Programs\Estuary: WiX refuses a per-user install
+                // folder deeper than one level (ICE64), and jpackage lets nothing waive that.
+                installationPath = "Estuary App"
+                // No folder to choose, for the same reason: uninstalling would delete whatever
+                // folder was chosen, and all else in it.
+                dirChooser = false
                 // In the Start menu, Estuary › Estuary: also where Windows looks for the app's
                 // identity for its notifications (SystemNotifications.kt).
                 menu = true
@@ -168,19 +180,16 @@ compose.desktop {
     }
 }
 
-// Compose's createDistributable and packageAppImage both make the app's folder
-// (binaries/main/app), which packageDeb and packageRpm package and packageAppImageFile copies. When
-// a build asks for several of them (CI's Linux release), they run in this order, so none packages
-// the folder while another rewrites it: Gradle stops the build when the order is left to chance
-// ("implicit dependency"), and which order it picks varies from run to run.
-tasks.matching { it.name == "packageAppImage" }.configureEach { mustRunAfter("createDistributable") }
-tasks.matching { it.name == "packageDeb" || it.name == "packageRpm" }.configureEach { mustRunAfter("packageAppImage") }
-
-// One-file AppImage from Compose's AppImage folder (Linux): see AppImageTask.
+// Since Compose 1.13 every installer is made from createDistributable's folder (binaries/main/app),
+// the app with its resources (the core). Compose's own AppImage target (packageAppImage) is left
+// out: it rewrites that same folder without the app's resources, and 0.7.1's DEB, RPM and AppImage
+// went out without the core ("Estuary could not start").
+//
+// One-file AppImage from that folder (Linux): see AppImageTask (it packs a copy).
 tasks.register<AppImageTask>("packageAppImageFile") {
     group = "compose desktop"
-    description = "Packs the AppImage folder into one .AppImage file (Linux)."
-    dependsOn("packageAppImage", desktopIcons)
+    description = "Packs the app's folder into one .AppImage file (Linux)."
+    dependsOn("createDistributable", desktopIcons)
     val arch = if (hostArch == "arm64") "aarch64" else "x86_64"
     appImageDir.set(layout.buildDirectory.dir("compose/binaries/main/app/Estuary"))
     icon.set(layout.buildDirectory.file("icons/estuary.png"))
@@ -288,6 +297,22 @@ tasks.matching { it.name.startsWith("package") || it.name.startsWith("createDist
         dependsOn(desktopIcons)
         inputs.files(bundleCore).withPropertyName("bundledCore").withPathSensitivity(PathSensitivity.RELATIVE)
     }
+
+// The app's folder must carry the core (in its resources/): without it the app opens only to say
+// "Estuary could not start", which a launch test doesn't notice. Every installer is made from this
+// folder, so the build stops here instead.
+val coreLibraryName = hostLibraryFileName("estuary_core")
+val appFolder = layout.buildDirectory.dir("compose/binaries/main/app")
+tasks.matching { it.name == "createDistributable" }.configureEach {
+    val folder = appFolder
+    val library = coreLibraryName
+    doLast {
+        val root = folder.get().asFile
+        if (root.walk().none { it.isFile && it.name == library && it.parentFile.name == "resources" }) {
+            throw GradleException("The app's folder ($root) lacks the Rust core, $library, in its resources")
+        }
+    }
+}
 
 // Runs from Gradle load the core that :bindings builds for this computer (for its tests too).
 tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {

@@ -58,6 +58,8 @@ fun main(args: Array<String>) {
     // Before anything opens the data.
     DesktopBackup.applyPendingRestore()
     DesktopApp.migrateStores()
+    // Starting at login, if it's on, with this launcher when the one it named is gone (moved).
+    StartAtLogin.refresh()
     // The system's notifications, and on Windows the app's identity: before any window opens.
     SystemNotifications.prepare()
     val app = DesktopApp()

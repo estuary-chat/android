@@ -335,7 +335,21 @@ among the app's resources (`app/resources/`, where `Main.kt` points JNA). The ve
 Android app's `versionName`; the icons are rendered from `desktop/src/main/resources/estuary.svg` at
 build time (`desktopIcons`, Skia; nothing binary committed). Windows installs per user (no
 administrator); its upgrade UUID in `desktop/build.gradle.kts` must never change. The CPU is the
-build machine's: x64 installers come from an x64 machine. macOS (since 0.7.1): `createDistributable` on a Mac, then the app signed as a whole (`codesign --deep`: Apple
+build machine's: x64 installers come from an x64 machine.
+Since 0.7.2 the MSI (and the EXE, which wraps it) installs into `%LOCALAPPDATA%\Estuary App`,
+apart from the app's data in `%LOCALAPPDATA%\Estuary`, and asks no folder. jpackage's MSI deletes
+the install folder whole on uninstall (WiX's RemoveFolderEx on INSTALLDIR), and an update
+uninstalls the old version first (RemoveExistingProducts runs before anything is installed);
+until 0.7.1 the two folders were one, so every update and uninstall deleted the data, and a chosen
+folder would have been deleted with all else in it. Updating from 0.7.1 or earlier still runs the
+old version's uninstall, so it deletes the data once more: 0.7.2's notes say to back up first.
+`%LOCALAPPDATA%\Programs\Estuary` (Windows' place for per-user apps) can't be had: WiX refuses a
+per-user install folder deeper than one level (ICE64) and jpackage passes no way to waive it; and
+`installationPath` reaches jpackage through an argument file that drops backslashes (write `/`).
+An update between the x64 and arm64 builds fails in jpackage's own upgrade check
+(`JpFindRelatedProducts`, Error 1723, seen both ways on Windows on Arm); same-CPU updates work.
+Start at login keeps the launcher's path, so the app re-points it when that launcher is gone
+(`StartAtLogin.refresh`). macOS (since 0.7.1): `createDistributable` on a Mac, then the app signed as a whole (`codesign --deep`: Apple
 silicon runs only signed code) and put in a DMG with `hdiutil`, by the release workflow (Apple
 silicon only) and by `macos.yml` for tries. Releases are signed with Estuary's own self-signed
 certificate (the `MAC_SIGNING_P12` secret): macOS matches an app's Keychain access and its
@@ -394,7 +408,10 @@ desktop`: the core's crates for the desktop targets, the JVM libraries the insta
 Java runtime).
 
 **AppImage** (`./gradlew :desktop:packageAppImageFile`, on Linux; `buildSrc/…/AppImageTask.kt`):
-Compose's `packageAppImage` makes only the folder, so the task adds AppRun, the .desktop entry and
+it packs a copy of `createDistributable`'s folder, which every installer is made from since Compose
+1.13. Compose's own AppImage target is left out: its `packageAppImage` rewrites that folder without
+the app's resources, and 0.7.1's DEB, RPM and AppImage shipped without the core (the build now
+stops if the folder lacks it). The task adds AppRun, the .desktop entry and
 the icon and packs it with appimagetool 1.9.1 and AppImage's type-2 runtime 20251108, both
 downloaded from their GitHub releases into `.gradle/appimage-tools` and refused unless their
 SHA-256 matches the pinned one (x86_64 and aarch64). appimagetool (MIT) only packs; the runtime
@@ -438,7 +455,8 @@ rendered by `desktopIcons` into `icons/msix/`) and makeappx. Unsigned:
 Full trust (`runFullTrust`), with the microphone, camera and location declared (packaged apps
 must). File-system write virtualization is off (`desktop6:FileSystemWriteVirtualization`, the
 restricted capability `unvirtualizedResources`, which the Store asks a reason for: the data lives
-where the MSI's does, `%LOCALAPPDATA%\Estuary`). With it on, Windows edits AppData files that are
+where the MSI's does, `%LOCALAPPDATA%\Estuary`; 0.7.2 moved only the MSI's program files, so the
+reason given in Partner Center still holds). With it on, Windows edits AppData files that are
 there already in place but keeps new ones in a private copy, which would split one account's data
 (a database here, its journal there) and the single-instance lock between an MSI and an MSIX.
 Start at login is the package's startup task (a packaged app's Run key is its own copy, which
