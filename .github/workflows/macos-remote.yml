@@ -10,7 +10,8 @@
 #   MAC_VNC_PASSWORD  the screen-sharing password, up to 8 characters (VNC's own limit)
 # Then connect a VNC viewer (TigerVNC, RealVNC Viewer) to the address the "Connect now" step
 # shows (port 5900, the default: in TigerVNC the address alone, or address::5900), with that
-# password. Cancel the run to end it sooner.
+# password. At the lock screen choose Switch User and log in as `estuary` with the same password,
+# then open Estuary from Applications. Cancel the run to end it sooner.
 #
 # The screen is shared only inside your tailnet. GitHub's terms allow Actions only to develop and
 # test the app: keep sessions to that.
@@ -109,18 +110,27 @@ jobs:
           sudo sqlite3 "$db" "SELECT service, client, auth_value FROM access WHERE client LIKE '%RemoteManagement%' OR client LIKE '%screensharing%' OR client LIKE '%RemoteDesktop%';" || true
           sudo killall tccd 2>/dev/null || true
           sudo "$kickstart" -restart -agent -console > /dev/null
-          # The screen is the session of the account logged in at the console (on these runners
-          # `anka`, not `runner`, which runs the job), and it's locked: that account's password
-          # becomes the VNC password, to unlock it with, and it doesn't lock again.
-          console_user="$(stat -f%Su /dev/console)"
-          echo "The screen's account: $console_user"
-          echo "CONSOLE_USER=$console_user" >> "$GITHUB_ENV"
-          if [ "$console_user" != root ]; then
-            sudo dscl . -passwd "/Users/$console_user" "$VNC_PASSWORD"
-            as_console() { sudo launchctl asuser "$(id -u "$console_user")" sudo -u "$console_user" "$@"; }
-            as_console defaults -currentHost write com.apple.screensaver idleTime 0 || true
-            as_console sysadminctl -screenLock off -password "$VNC_PASSWORD" || echo "::warning::The screen lock stays on"
+          # The screen is the runner account's session, locked, and its password can't be set
+          # without the old one (it holds a secure token). So a second account, `estuary`, with
+          # the VNC password: at the lock screen choose Switch User (or Other…) and log in as it.
+          # Fast user switching keeps the runner's session, and the job, going behind it.
+          echo "The screen's account: $(stat -f%Su /dev/console)"
+          if ! id estuary > /dev/null 2>&1; then
+            sudo sysadminctl -addUser estuary -fullName Estuary -password "$VNC_PASSWORD"
           fi
+          sudo createhomedir -c -u estuary > /dev/null
+          sudo defaults write /Library/Preferences/.GlobalPreferences MultipleSessionEnabled -bool YES
+          # Its first login without the setup screens (those macOS lets be skipped), and no screen
+          # saver.
+          as_estuary() { sudo -u estuary "$@"; }
+          for seen in DidSeeCloudSetup DidSeeSiriSetup DidSeePrivacy DidSeeScreenTime DidSeeAppearanceSetup \
+              DidSeeAccessibility DidSeeApplePaySetup DidSeeTouchIDSetup DidSeeActivationLock DidSeeIntelligence \
+              DidSeeTermsOfAddress SkipFirstLoginOptimization; do
+            as_estuary defaults write com.apple.SetupAssistant "$seen" -bool true || true
+          done
+          as_estuary defaults write com.apple.SetupAssistant LastSeenCloudProductVersion "$(sw_vers -productVersion)" || true
+          as_estuary defaults write com.apple.SetupAssistant LastSeenBuddyBuildVersion "$(sw_vers -buildVersion)" || true
+          as_estuary defaults -currentHost write com.apple.screensaver idleTime 0 || true
           # No display sleep (caffeinate as well: virtual Macs ignore some of it).
           sudo pmset -a displaysleep 0 sleep 0 || true
           nohup caffeinate -dimsu > /dev/null 2>&1 &
@@ -132,16 +142,12 @@ jobs:
 
       # Estuary on screen before the (slow, on macOS) Tailscale step, and what the screen shows
       # then (the lock screen, or Estuary's welcome screen: nothing of anyone's; a download of the
-      # run, kept 3 days). Unlock the screen with the VNC password.
+      # run, kept 3 days).
       - name: Open Estuary
         run: |
-          # In the screen's session (as its account), where it can show.
-          if [ -n "${CONSOLE_USER:-}" ] && [ "$CONSOLE_USER" != root ] && [ "$CONSOLE_USER" != "$(id -un)" ]; then
-            sudo launchctl asuser "$(id -u "$CONSOLE_USER")" sudo -u "$CONSOLE_USER" open -a /Applications/Estuary.app \
-              || echo "::warning::Estuary didn't start; open it from Applications"
-          else
-            open -a /Applications/Estuary.app || echo "::warning::Estuary didn't start; open it from Applications"
-          fi
+          # In the screen's session (the runner's, locked). After switching to the `estuary` account,
+          # open it there from Applications.
+          open -a /Applications/Estuary.app || echo "::warning::Estuary didn't start; open it from Applications"
           sleep 20
           mkdir -p session
           screencapture -x session/screen.png || echo "::warning::No screenshot"
@@ -169,7 +175,7 @@ jobs:
           [[ "$minutes" =~ ^[0-9]+$ ]] || minutes=60
           (( minutes <= 300 )) || minutes=300
           ip="$(tailscale ip -4 2>/dev/null | head -n 1 || true)"
-          echo "::notice::VNC server: ${ip:-$HOST} (port 5900; in TigerVNC the address alone, or ${ip:-$HOST}::5900). Machine $HOST in your tailnet, password MAC_VNC_PASSWORD. Open for $minutes minutes; cancel the run to end it sooner."
+          echo "::notice::VNC server: ${ip:-$HOST} (port 5900; in TigerVNC the address alone, or ${ip:-$HOST}::5900). Machine $HOST in your tailnet, password MAC_VNC_PASSWORD. At the lock screen: Switch User, log in as estuary with the same password, open Estuary from Applications. Open for $minutes minutes; cancel the run to end it sooner."
           end=$(( $(date +%s) + minutes * 60 ))
           while [ "$(date +%s)" -lt "$end" ]; do
             echo "$(( (end - $(date +%s) + 59) / 60 )) minutes left"
