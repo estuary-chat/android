@@ -43,7 +43,7 @@ zeroize.workspace = true
 opusic-sys = { workspace = true, features = ["no-runtime-feature-detection"] }
 
 # Calls' media on the desktop (Android has the LiveKit Android SDK; the web, the browser's WebRTC).
-[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+[target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]
 estuary-desktop-calls = { workspace = true, optional = true }
 
 [features]

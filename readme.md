@@ -46,8 +46,9 @@ The rest is under [Known limitations](decisions.md#known-limitations).
 ## Getting it
 
 - **Google Play:** <https://play.google.com/store/apps/details?id=chat.estuary>
-- **GitHub releases:** <https://github.com/estuary-chat/app/releases>, with the signed APK and
-  its SHA-256 checksums.
+- **GitHub releases:** <https://github.com/estuary-chat/app/releases>, with the signed APK, the
+  desktop installers (Windows and Linux; macOS for Apple silicon, experimental) and their SHA-256
+  checksums.
 
 Both are signed with the same key, so either can update the other. The APK doesn't update itself:
 Estuary has no update checks of its own.

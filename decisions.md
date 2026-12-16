@@ -108,7 +108,8 @@ desktop/                Gradle module :desktop, the desktop app (Compose for Des
                         notifications as the system's own (Nucleus; from the shared
                         MessageNotifier), the unread count on the taskbar icon, one instance per
                         data folder (a lock file; a second launch shows the first's window), data
-                        folders and store key (DPAPI on Windows, the keyring on Linux), chats in
+                        folders and store key (DPAPI on Windows, the keyring on Linux, the
+                        Keychain on macOS), chats in
                         windows of their own (a chat's top bar), the call window, starting with
                         the computer in the tray (installed app only: the per-user Run key on
                         Windows, an XDG autostart entry on Linux; `--background`), installers
@@ -335,7 +336,13 @@ among the app's resources (`app/resources/`, where `Main.kt` points JNA). The ve
 Android app's `versionName`; the icons are rendered from `desktop/src/main/resources/estuary.svg` at
 build time (`desktopIcons`, Skia; nothing binary committed). Windows installs per user (no
 administrator); its upgrade UUID in `desktop/build.gradle.kts` must never change. The CPU is the
-build machine's: x64 installers come from an x64 machine. DMG waits for a decision on macOS.
+build machine's: x64 installers come from an x64 machine. macOS (experimental, since releases
+after 0.7.0): `createDistributable` on a Mac, then the app ad-hoc signed as a whole (`codesign
+--deep --sign -`: Apple silicon runs only signed code; there's no Apple Developer ID, so it isn't
+notarised and macOS asks once to allow it, System Settings › Privacy & Security › Open Anyway)
+and put in a DMG with `hdiutil`, by the release workflow (Apple silicon only) and by
+`macos.yml` for tries. jpackage refuses a Mac app version starting with 0, so until 1.0 the
+bundle's version is `1.0.<versionCode>`. The Mac core has no call media yet.
 Building on Linux needs ALSA's headers (`libasound2-dev`, for the core's call audio),
 `pkg-config`, CMake, libclang (`libclang-dev`: the camera's V4L2 bindings are generated with
 bindgen), clang 21 or later and GLib's headers (`libglib2.0-dev`: LiveKit's WebRTC is built
@@ -371,8 +378,7 @@ after jpackage and keeps the stale table (Windows doesn't read it to run the fil
 With `ESTUARY_SIGN_CERT` set, the launcher, the core, the MSI and the EXE must sign. The desktop's
 open-source notices are `desktop/src/main/resources/licenses.json` (`python tools/gen_licenses.py
 desktop`: the core's crates for the desktop targets, the JVM libraries the installers carry and the
-Java runtime). Still to do: the store key on macOS (the Keychain; until then the app doesn't start
-there).
+Java runtime).
 
 **AppImage** (`./gradlew :desktop:packageAppImageFile`, on Linux; `buildSrc/…/AppImageTask.kt`):
 Compose's `packageAppImage` makes only the folder, so the task adds AppRun, the .desktop entry and
@@ -435,7 +441,11 @@ that it's there), or, with no keyring on the session bus, in an owner-only file
 (`store-key.plain`), as browsers do. A key is made only on the first run: a keyring that's locked,
 gone or lost the key stops the start with a message instead, since a new key would leave the
 stored data unreadable (`desktop/…/LinuxStoreKey.kt`; `LinuxStoreKeyTest` runs on Linux, tried in
-WSL with and without gnome-keyring).
+WSL with and without gnome-keyring). macOS keeps it in the login Keychain as a generic password
+(service "Estuary store key", the data folder as the account; `store-key.keychain` records it;
+`desktop/…/MacStoreKey.kt`, the Security framework's SecKeychain calls through JNA), with the
+same rule: once there, a locked Keychain or a missing item is an error. Each newly signed (ad-hoc)
+build asks once for access to it.
 
 ### 16 KB page size
 
@@ -1417,7 +1427,8 @@ Not built yet, roughly in the planned order:
    as centred dialogs instead of sheets, right-click doing what a long press does (a message's
    actions, a chat's options, a tab's account filter), a bar of quick reactions, reply and more
    over the message the mouse is on, and ↑/↓ and Enter through the composer's suggestions.
-   Still to do: macOS, Linux location (GeoClue); the AppImage and the MSIX are built but not yet
+   macOS is experimental (a DMG for Apple silicon, not notarised, no calls yet).
+   Still to do: Linux location (GeoClue); the AppImage and the MSIX are built but not yet
    tried on a clean machine.
 
 Later:
@@ -1437,7 +1448,8 @@ Later:
   sending (it stutters); videos and GIFs on Linux need GStreamer's codecs
   (`gstreamer1.0-libav`, `gstreamer1.0-plugins-good`), which the packages don't ask for yet
   (Compose's DSL can't declare package dependencies), so say so in the app or the docs;
-  location on Linux (GeoClue); macOS.
+  location on Linux (GeoClue); macOS: calls, notarisation (needs an Apple Developer ID), Intel
+  Macs.
 
 ## Troubleshooting
 

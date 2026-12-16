@@ -109,7 +109,8 @@ compose.desktop {
         jvmArgs += "-Destuary.appVersion=$appVersion"
 
         nativeDistributions {
-            // The DMG is unsigned for now (macOS isn't released yet; CI's macos.yml builds it to try).
+            // The Mac app's DMG isn't made with packageDmg: CI (release.yml, macos.yml) signs the
+            // app from createDistributable ad hoc and packs it with hdiutil.
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage, TargetFormat.Dmg)
             packageName = "Estuary"
             packageVersion = appVersion
@@ -148,6 +149,19 @@ compose.desktop {
                 packageVersion = macPackageVersion
                 dmgPackageVersion = macPackageVersion
                 appCategory = "public.app-category.social-networking"
+                // What macOS shows when Estuary first asks for the microphone or camera; without
+                // them macOS ends the app as soon as it opens either. Screen sharing needs no key
+                // (macOS asks for Screen Recording itself).
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>NSMicrophoneUsageDescription</key>
+                        <string>Estuary uses the microphone for calls and voice messages.</string>
+                        <key>NSCameraUsageDescription</key>
+                        <string>Estuary uses the camera for video calls.</string>
+                        <key>NSCameraUseContinuityCameraDeviceType</key>
+                        <true/>
+                    """.trimIndent()
+                }
             }
         }
     }

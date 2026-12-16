@@ -22,6 +22,7 @@ use livekit::webrtc::{
     video_frame::{BoxVideoBuffer, VideoFormatType, native::VideoFrameBufferExt},
     video_source::native::NativeVideoSource,
 };
+#[cfg(not(target_os = "macos"))]
 use nokhwa::{
     Camera,
     utils::{
@@ -29,12 +30,21 @@ use nokhwa::{
     },
 };
 
+// The camera on macOS: AVFoundation (camera_mac.m); nokhwa elsewhere (below).
+#[cfg(target_os = "macos")]
+#[path = "camera_mac.rs"]
+mod camera_mac;
+#[cfg(target_os = "macos")]
+pub use camera_mac::CameraCapture;
+
 /// The key of our own camera's picture.
 pub const OWN: &str = "";
 
 /// What the camera is asked for: VGA at 30 frames a second, uncompressed.
 const WIDTH: u32 = 640;
 const HEIGHT: u32 = 480;
+// (macOS's camera keeps its own rate: camera_mac.m.)
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const FPS: u32 = 30;
 
 /// A picture for the app: RGBA (8 bits each), upright.
@@ -220,11 +230,13 @@ fn rotate(rgba: Vec<u8>, width: u32, height: u32, rotation: VideoRotation) -> (V
 }
 
 /// The camera on a thread of its own, until dropped: each picture to a sink.
+#[cfg(not(target_os = "macos"))]
 pub struct CameraCapture {
     stop: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
+#[cfg(not(target_os = "macos"))]
 impl CameraCapture {
     /// How many cameras there are.
     pub fn count() -> usize {
@@ -288,6 +300,7 @@ impl CameraCapture {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 impl Drop for CameraCapture {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -476,6 +489,7 @@ pub const CAMERA_RESOLUTION: (u32, u32) = (WIDTH, HEIGHT);
 
 /// The frame formats the camera may send, best first: uncompressed ones only (JPEG frames would
 /// need a decoder).
+#[cfg(not(target_os = "macos"))]
 const CAMERA_FORMATS: [FrameFormat; 5] = [
     FrameFormat::NV12,
     FrameFormat::YUYV,
@@ -484,6 +498,7 @@ const CAMERA_FORMATS: [FrameFormat; 5] = [
     FrameFormat::GRAY,
 ];
 
+#[cfg(not(target_os = "macos"))]
 fn open_camera(index: usize) -> Result<Camera, String> {
     let which = nokhwa::query(ApiBackend::Auto)
         .ok()
@@ -519,6 +534,7 @@ fn open_camera(index: usize) -> Result<Camera, String> {
 /// The best of `formats` for a call: smooth (15 fps or more) first, then the size nearest
 /// [`WIDTH`]×[`HEIGHT`], then the frame rate nearest [`FPS`], then the format's place in
 /// [`CAMERA_FORMATS`].
+#[cfg(not(target_os = "macos"))]
 fn best_camera_format(formats: &[CameraFormat]) -> Option<CameraFormat> {
     formats
         .iter()
@@ -534,6 +550,7 @@ fn best_camera_format(formats: &[CameraFormat]) -> Option<CameraFormat> {
 }
 
 /// A camera frame as I420.
+#[cfg(not(target_os = "macos"))]
 fn camera_to_i420(data: &[u8], format: FrameFormat, width: u32, height: u32) -> Option<I420Buffer> {
     if width < 2 || height < 2 {
         return None;
@@ -640,6 +657,7 @@ mod tests {
     use super::*;
 
     /// A typical Linux webcam: YUYV at every size (slow when large) and MJPEG.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn picks_a_usable_camera_format() {
         let f = |w, h, format, fps| CameraFormat::new_from(w, h, format, fps);
@@ -709,6 +727,7 @@ mod tests {
     }
 
     /// YUYV: luma from every other byte, colour from every other row.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn converts_yuyv() {
         // 2 × 2: Y0 U Y1 V per row.

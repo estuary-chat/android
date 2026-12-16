@@ -10,9 +10,12 @@
 # - desktop: the installers, each built on the system and CPU it's for (jpackage can't build for
 #   another; the arm64 runners are free for public repositories): Windows MSI, EXE and MSIX, Linux
 #   DEB, RPM and AppImage, x64 and arm64. The MSIX carries Partner Center's identity and goes to the
-#   Microsoft Store (the run's desktop-windows-* artifacts), not into the release.
-# - publish: the GitHub release for the tag, with the APK, the bundle, the MSI, EXE, DEB, RPM and
-#   AppImage files and their SHA-256 (SHA256SUMS). A desktop build that failed doesn't hold back
+#   Microsoft Store (the run's desktop-windows-* artifacts), not into the release. macOS
+#   (experimental): a DMG for Apple silicon, ad-hoc signed and not notarised (there's no Apple
+#   Developer ID), so macOS asks people to allow it once (System Settings › Privacy & Security ›
+#   Open Anyway). It must still be running a minute after it starts, or it stays out.
+# - publish: the GitHub release for the tag, with the APK, the bundle, the MSI, EXE, DEB, RPM,
+#   AppImage and DMG files and their SHA-256 (SHA256SUMS). A desktop build that failed doesn't hold back
 #   the Android release: re-run it, or move the tag to a fix and push it again. A run for a release
 #   that exists builds only what it lacks (plan; by hand, Run workflow › builds chooses), and
 #   publish adds those files, keeping the ones it has.
@@ -46,7 +49,7 @@ on:
       builds:
         description: What to build (missing = what the tag's release doesn't have yet)
         type: choice
-        options: [missing, all, android, windows, linux]
+        options: [missing, all, android, windows, linux, macos]
         default: missing
 
 permissions:
@@ -95,6 +98,7 @@ jobs:
           if wanted windows-arm64 "Estuary-$VERSION-arm64.msi"; then add windows-11-arm windows-arm64 "$windows"; fi
           if wanted linux-x64 "estuary_${VERSION}_amd64.deb"; then add ubuntu-24.04 linux-x64 "$linux"; fi
           if wanted linux-arm64 "estuary_${VERSION}_arm64.deb"; then add ubuntu-24.04-arm linux-arm64 "$linux"; fi
+          if wanted macos-arm64 "Estuary-$VERSION-macos-arm64.dmg"; then add macos-15 macos-arm64 ':desktop:createDistributable'; fi
           android=false
           if wanted android "Estuary-$VERSION.apk"; then android=true; fi
           echo "Builds ($BUILDS): android=$android, desktop=$(jq -r 'map(.name) | join(", ")' <<< "$desktop")"
@@ -160,7 +164,8 @@ jobs:
           if-no-files-found: error
 
   # One build per system and CPU, as plan lists them: windows-x64 (windows-2025), windows-arm64
-  # (windows-11-arm), linux-x64 (ubuntu-24.04), linux-arm64 (ubuntu-24.04-arm).
+  # (windows-11-arm), linux-x64 (ubuntu-24.04), linux-arm64 (ubuntu-24.04-arm), macos-arm64
+  # (macos-15).
   desktop:
     needs: plan
     if: ${{ needs.plan.outputs.desktop != '[]' }}
@@ -270,6 +275,49 @@ jobs:
           build :bindings:cargoHostReleaseBuild
           build $TASKS
 
+      # The Mac app, ad-hoc signed as a whole (Apple silicon runs only signed code; this signature
+      # names no one; as in macos.yml), then into a DMG. Compose's packageDmg would leave it unsigned.
+      - name: Sign and package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          app="$(find desktop/build/compose/binaries/main/app -maxdepth 1 -name '*.app' | head -n 1)"
+          [ -n "$app" ] || { echo "::error::No .app was built"; exit 1; }
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          mkdir -p desktop/build/compose/binaries/main/dmg
+          hdiutil create -volname Estuary -srcfolder "$app" -ov -format UDZO desktop/build/compose/binaries/main/dmg/Estuary.dmg
+          echo "APP=$app" >> "$GITHUB_ENV"
+
+      # Started as a user would, the app must still be running a minute later (the core started and
+      # the window came up), or the DMG stays out of the release. Its output and the core's log go
+      # into the run's desktop-macos-arm64-try artifact.
+      - name: Try it (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p try
+          "$APP/Contents/MacOS/Estuary" > try/output.txt 2>&1 &
+          pid=$!
+          sleep 60
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "Estuary is running after 60 seconds"
+            kill "$pid"; wait "$pid" 2>/dev/null || true
+          else
+            status=0
+            wait "$pid" || status=$?
+            echo "::error::Estuary exited within 60 seconds (status $status); see the try artifact"
+            failed=1
+          fi
+          cp -R "$HOME/Library/Application Support/Estuary/core/logs" try/ 2>/dev/null || true
+          exit "${failed:-0}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && runner.os == 'macOS' }}
+        with:
+          name: desktop-${{ matrix.name }}-try
+          path: try
+          if-no-files-found: ignore
+          retention-days: 14
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.name }}
@@ -280,6 +328,7 @@ jobs:
             desktop/build/compose/binaries/main/deb/*.deb
             desktop/build/compose/binaries/main/rpm/*.rpm
             desktop/build/compose/binaries/main/appimage/*.AppImage
+            desktop/build/compose/binaries/main/dmg/*.dmg
           if-no-files-found: error
 
   publish:
@@ -295,7 +344,8 @@ jobs:
           path: artifacts
 
       # The Windows installers get their CPU in their names (Compose names both alike); the Linux
-      # packages have it already. The MSIX stays out: it's for the Store.
+      # packages have it already; the DMG gets the version and its system and CPU. The MSIX stays
+      # out: it's for the Store.
       - name: Collect the files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -321,6 +371,10 @@ jobs:
             for file in artifacts/desktop-linux-$cpu/deb/*.deb artifacts/desktop-linux-$cpu/rpm/*.rpm artifacts/desktop-linux-$cpu/appimage/*.AppImage; do
               cp "$file" dist/
             done
+          done
+          # The DMG is the artifact's only file, so it sits at its top.
+          for file in artifacts/desktop-macos-arm64/*.dmg artifacts/desktop-macos-arm64/dmg/*.dmg; do
+            cp "$file" "dist/Estuary-$VERSION-macos-arm64.dmg"
           done
           # A run for a release that exists (re-run, or the tag moved for a fix) keeps the files
           # it already has: people may have downloaded them, and a rebuild isn't byte-for-byte the

@@ -102,10 +102,11 @@ tokio = { version = "=1.54.1", default-features = false }
 # Apache-2.0, with its prebuilt WebRTC (BSD-3-Clause and the notices of what it bundles, FFmpeg's
 # LGPL-2.1 among them). TLS through rustls with the system's roots, like the rest of the core.
 livekit = { version = "=0.13.0", default-features = false, features = ["native", "rustls-tls-native-roots"] }
-# Desktop WhatsApp calls: the microphone and speakers (WASAPI on Windows, ALSA on Linux), Apache-2.0.
+# Desktop WhatsApp calls: the microphone and speakers (WASAPI on Windows, ALSA on Linux, Core Audio
+# on macOS), Apache-2.0.
 cpal = "=0.18.2"
-# Desktop video calls: the camera (Media Foundation on Windows, V4L2 on Linux), Apache-2.0; raw
-# frames only (no MJPEG decoding, which would bring a C JPEG library).
+# Desktop video calls: the camera on Windows (Media Foundation) and Linux (V4L2), Apache-2.0; raw
+# frames only (macOS uses AVFoundation directly: crates/desktop-calls/src/camera_mac.m) (no MJPEG decoding, which would bring a C JPEG library).
 nokhwa = { version = "=0.10.11", default-features = false }
 # Building crates/desktop-calls' H.264 shims against the prebuilt WebRTC's headers: the versions
 # webrtc-sys already builds with.

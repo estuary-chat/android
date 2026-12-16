@@ -1,9 +1,12 @@
-# Builds the Mac app (Apple Silicon) to try, from the macos branch or by hand: a debug build,
-# ad-hoc signed (not notarised), as a DMG, then starts it once on the runner to see that it opens.
-# Nothing is published; the run's artifacts hold the DMG and what the test run saw (a screenshot,
-# the app's output and the core's log).
+# Builds the Mac app (Apple Silicon) to try, from the macos branch or by hand: the call media's
+# tests first (WebRTC, the H.264 encoder and VideoToolbox decoder, the camera list), then a debug
+# build, ad-hoc signed, as a DMG, started once on the runner to see that it opens. Nothing is
+# published; the run's artifacts hold the DMG and what the test run saw (a screenshot, the app's
+# output and the core's log). The Rust toolchain, crates and build, and Gradle's, are cached
+# between runs (keyed by rust-toolchain.toml and Cargo.lock), so a run after a code change
+# rebuilds only Estuary's own crates.
 #
-# Opening the DMG's app on a Mac: it isn't notarised, so macOS refuses it at first. Either
+# Opening the DMG's app on a Mac: it's ad-hoc signed, so macOS refuses it at first. Either
 # System Settings › Privacy & Security › Open Anyway, or once in Terminal:
 #   xattr -dr com.apple.quarantine /Applications/Estuary.app
 # Estuary keeps its store key in the login Keychain; each new (ad-hoc signed) build asks once for
@@ -40,17 +43,50 @@ jobs:
         with:
           distribution: microsoft
           java-version: '25'
+          cache: gradle
+
+      # The pinned toolchain (with the Android targets rust-toolchain.toml lists, which rustup
+      # fetches too), then the crates and the build (rust/target/host, where Gradle builds the
+      # core; it holds LiveKit's prebuilt WebRTC as well). Saved even when a step fails, so the
+      # next run starts from what this one built.
+      - name: Restore the Rust toolchain
+        id: rustup
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: macos-rustup-${{ hashFiles('rust/rust-toolchain.toml') }}
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+      - name: Restore the Rust build
+        id: cargo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: macos-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: macos-cargo-
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/host
 
       # Rust from rustup on the runner, at the version rust/rust-toolchain.toml pins.
       - name: Rust toolchain
         working-directory: rust
         run: cargo --version
 
-      # The Mac core has no call media (decisions.md: calls on macOS come later), so the bindings
-      # come from the same core. A debug core: quicker to build, slower to run.
+      # The call media on its own first: quick to build, and its tests show on this Mac that
+      # WebRTC starts, H.264 goes through OpenH264 and back through VideoToolbox, and the camera
+      # list works (the runner has no camera, microphone or screen to share).
+      - name: Test the call media
+        working-directory: rust
+        env:
+          CARGO_TARGET_DIR: target/host
+        run: cargo test -p estuary-desktop-calls --locked
+
+      # A debug core, with the call media: quicker to build, slower to run.
       - name: Build the app
         run: |
-          build() { bash ./gradlew --no-daemon -Pestuary.hostCoreCalls=false "$@"; }
+          build() { bash ./gradlew --no-daemon "$@"; }
           build :bindings:uniffiBindgen
           build :desktop:createDistributable
 
@@ -101,3 +137,22 @@ jobs:
           path: out/try
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Save the Rust toolchain
+        if: ${{ always() && steps.rustup.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.rustup.outputs.cache-primary-key }}
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+      - name: Save the Rust build
+        if: ${{ always() && steps.cargo.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/host
