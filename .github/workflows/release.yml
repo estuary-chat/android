@@ -300,7 +300,9 @@ jobs:
       # Rust build: the release core the installers carry, which the Kotlin bindings are read from
       # too. It runs on its own first (Gradle runs tasks side by side, and a fat-LTO build of the
       # core with the Kotlin compiler beside it can run out of a runner's 16 GB), then the app
-      # and its installers.
+      # and its installers. Maven Central now and then refuses a download for a moment (HTTP 409,
+      # 429, 5xx), failing the build before anything compiles: a build that failed on a download
+      # is tried once more.
       - name: Build the installers
         env:
           TASKS: ${{ matrix.tasks }}
@@ -310,7 +312,14 @@ jobs:
           ESTUARY_SIGN_TIMESTAMP_URL: ${{ vars.ESTUARY_SIGN_TIMESTAMP_URL }}
         # Through bash: gradlew may lack its executable bit (committed from Windows).
         run: |
-          build() { bash ./gradlew --no-daemon -Pestuary.desktopCore=release "$@"; }
+          gradle() { bash ./gradlew --no-daemon -Pestuary.desktopCore=release "$@"; }
+          build() {
+            gradle "$@" 2>&1 | tee "$RUNNER_TEMP/gradle.log" && return
+            grep -qiE 'could not (resolve|get|head|download)|received status code' "$RUNNER_TEMP/gradle.log" || return 1
+            echo "::warning::A download failed; trying once more in a minute"
+            sleep 60
+            gradle "$@"
+          }
           build :bindings:cargoHostReleaseBuild
           build $TASKS
 
@@ -324,7 +333,14 @@ jobs:
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
           mkdir -p desktop/build/compose/binaries/main/dmg
-          hdiutil create -volname Estuary -srcfolder "$app" -ov -format UDZO desktop/build/compose/binaries/main/dmg/Estuary.dmg
+          # hdiutil now and then finds the fresh app or its own helper busy ("Resource busy"),
+          # while macOS looks the app over: tried again a few times.
+          for attempt in 1 2 3 4 5; do
+            hdiutil create -volname Estuary -srcfolder "$app" -ov -format UDZO desktop/build/compose/binaries/main/dmg/Estuary.dmg && break
+            [ "$attempt" -lt 5 ] || { echo "::error::hdiutil failed 5 times"; exit 1; }
+            echo "hdiutil failed (attempt $attempt); again in 15 s"
+            sleep 15
+          done
           echo "APP=$app" >> "$GITHUB_ENV"
 
       # Started as a user would, the app must still be running a minute later (the core started and

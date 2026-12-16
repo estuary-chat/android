@@ -11,18 +11,17 @@ Estuary is, how to get it, the build prerequisites with a quick-start build, and
   (Windows, Linux, macOS; Compose Multiplatform on the JVM, in progress) in `desktop/`. What they
   share is in `shared/` (Kotlin Multiplatform). Code goes there by default; only what needs a
   platform's own APIs (or would be slower shared) stays in an app or behind a small
-  `expect`/`actual`. Its `commonMain` is kept ready for a future web (Kotlin/Wasm) build: no
-  JVM-only APIs (java.*, JNA, `synchronized`, `String.format`, `System.*`, `Dispatchers.IO`, …),
-  which Kotlin doesn't check while every target is a JVM, so the `webReadyCheck` task does, before
-  the module compiles. Code that is JVM by nature (files) goes in `jvmCommonMain`, shared by Android
-  and the desktop. Screens get the app through `LocalApp` (`AppServices`: the core, preferences,
+  `expect`/`actual`. Both apps run on the JVM, so `commonMain` uses JDK APIs (files, java.time,
+  java.security) directly. There is no web version, for good (2026-12-16): WhatsApp can't run
+  safely in a browser, and keeping shared code browser-ready cost more than it gave. Screens get
+  the app through `LocalApp` (`AppServices`: the core, preferences,
   appearance, app-wide requests such as a chat to open) and the system through its `Platform`
   (toasts, clipboard, share sheet; Android's own, an in-window toast on the desktop). Shared
-  strings can't be read synchronously outside composition (the web loads them asynchronously), so
-  text built outside a composable is a `UiText`, read with `text()` in a composable or `load()` in
+  strings can't be read synchronously outside composition (Compose resources load them with a
+  suspend call), so text built outside a composable is a `UiText`, read with `text()` in a composable or `load()` in
   a coroutine. Texts call the device Estuary runs on "this device" (phone or computer); "phone"
-  only means the phone WhatsApp itself runs on. Shared code uses the core's types by name (`ChatSummary`, `EstuaryCore`, …); a
-  web build would generate the same names from the same UniFFI metadata.
+  only means the phone WhatsApp itself runs on. Shared code uses the core's types by name
+  (`ChatSummary`, `EstuaryCore`, …).
 - **Core:** Rust, owning all networking, storage and business logic, in its own Cargo workspace,
   `rust/`: `rust/core/` (estuary-core, the library the apps load) and the crates it is built from
   in `rust/crates/` (shared base, Matrix, WhatsApp). See [Rust crates](#rust-crates).
@@ -76,8 +75,8 @@ bindings/               Gradle module :bindings (Kotlin Multiplatform), the Rust
                         NativePlatform (its JNI entry point), rustls-platform-verifier's Kotlin half,
                         and their R8 rules (consumer-rules.pro); jvmTest starts the core on the desktop
 shared/                 Gradle module :shared (Kotlin Multiplatform): what the Android and desktop
-                        apps share. commonMain (web-ready), jvmCommonMain (Android + desktop),
-                        androidMain / jvmMain; composeResources/: shared strings and icons
+                        apps share. commonMain (both apps), androidMain / jvmMain (what
+                        differs); composeResources/: shared strings and icons
                         (Res.string.…, package chat.estuary.resources) and the Quicksand font. So
                         far: CoreRuntime, the core's Flow adapters, OAuth settings, AppPrefs and
                         the appearance on a KeyValueStore, AppServices / AppRequests (what screens
@@ -237,11 +236,9 @@ this computer's. Being separate, the two run side by side. The task classes live
    `cargo ndk -t <abi>… -P <minSdk> -o <dir> build -p estuary-core --profile <dev|release>`
    and registers `<dir>` as a generated `jniLibs` source.
 2. **`:bindings:cargoHostBuild`** builds the core for this computer (dev profile, `--locked`):
-   `estuary_core.dll` / `libestuary_core.so` / `libestuary_core.dylib`. With
-   `-Pestuary.hostCoreCalls=false` it leaves out the desktop's call media (the core's
-   `desktop-calls` feature, on by default; the code checks the `desktop_calls` cfg that
-   `rust/core/build.rs` sets): the API is the same, so the bindings are too (checked byte for
-   byte), without LiveKit's build or what it needs.
+   `estuary_core.dll` / `libestuary_core.so` / `libestuary_core.dylib`, with the desktop's call
+   media (`rust/crates/desktop-calls`; the code checks the `desktop_calls` cfg that
+   `rust/core/build.rs` sets for Windows, Linux and macOS).
 3. **`:bindings:uniffiBindgen`** runs the workspace's own `uniffi-bindgen` in library mode against
    that library (or, in releases, the core they ship: `-Pestuary.desktopCore=release` reads the
    release core, `-Pestuary.bindingsLibrary=<file>` any built one, such as the Android release
@@ -319,7 +316,6 @@ samples (`rust/core/src/api/audio.rs`):
 | `-Pestuary.rustProfile=dev` | Release builds only: build the Rust core with this Cargo profile instead of `release`. `dev` reuses the debug build's core, so a local release APK (to check R8 and other release-only behaviour) takes minutes instead of a fat-LTO build. Never for APKs that ship: CI always builds `release` |
 | `-Pestuary.desktopCore=release` | Desktop installers: bundle the core built in the `release` profile (`:bindings:cargoHostReleaseBuild`, fat LTO, slow) instead of the dev one, and read the bindings from it (no dev core is built). Installers that ship always use it |
 | `-Pestuary.bindingsLibrary=<file>` | Read the bindings from this built core (from the repository's root, or absolute; any platform's) instead of building one for this computer. CI's Android release passes its own release `libestuary_core.so`, copied out of the build first (a task can't read another's output without depending on it) |
-| `-Pestuary.hostCoreCalls=false` | Build the dev core for this computer (`:bindings:cargoHostBuild`) without the desktop's call media: quicker, and it needs none of LiveKit's tools, but a desktop app run on it can't make calls |
 
 By default only `arm64-v8a` is built (every current phone); add `armeabi-v7a` (32-bit phones) or
 `x86_64` (emulators) to `RUST_ANDROID_ABIS` if needed. When Android Studio deploys to a device, it
@@ -1081,7 +1077,7 @@ offers is used (no hand-built requests): `client.status()` and `client.newslette
   (STREAM: each nonce holds the chunk's number and whether it's the last) under a key PBKDF2-SHA256
   (600,000 rounds) makes of the user's passphrase. A restore is unpacked beside the current data,
   then put in place at the next start, before anything opens it, and the store key is wrapped
-  with the new phone's Keystore. The format is shared (`shared/src/jvmCommonMain/…/backup/
+  with the new phone's Keystore. The format is shared (`shared/src/commonMain/…/backup/
   BackupFile.kt`), so a backup moves between Android and the desktop both ways: the desktop
   (`desktop/…/DesktopBackup.kt`) seals the store key again with DPAPI or the keyring, keeps its
   settings as properties files under Android's store names (`app_prefs`, `appearance`, …), and

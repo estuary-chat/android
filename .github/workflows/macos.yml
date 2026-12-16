@@ -103,7 +103,14 @@ jobs:
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
           mkdir -p out
-          hdiutil create -volname Estuary -srcfolder "$app" -ov -format UDZO "out/Estuary-${GITHUB_SHA::7}-macos-arm64.dmg"
+          # hdiutil now and then finds the fresh app or its own helper busy ("Resource busy"),
+          # while macOS looks the app over: tried again a few times.
+          for attempt in 1 2 3 4 5; do
+            hdiutil create -volname Estuary -srcfolder "$app" -ov -format UDZO "out/Estuary-${GITHUB_SHA::7}-macos-arm64.dmg" && break
+            [ "$attempt" -lt 5 ] || { echo "::error::hdiutil failed 5 times"; exit 1; }
+            echo "hdiutil failed (attempt $attempt); again in 15 s"
+            sleep 15
+          done
           echo "APP=$app" >> "$GITHUB_ENV"
 
       # Starts the app as a user would and leaves it 60 seconds: still running then means it

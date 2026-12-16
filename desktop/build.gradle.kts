@@ -109,9 +109,10 @@ compose.desktop {
         jvmArgs += "-Destuary.appVersion=$appVersion"
 
         nativeDistributions {
-            // The Mac app's DMG isn't made with packageDmg: CI (release.yml, macos.yml) signs the
-            // app from createDistributable ad hoc and packs it with hdiutil.
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage, TargetFormat.Dmg)
+            // No DMG here: CI (release.yml, macos.yml) signs the app from createDistributable ad hoc
+            // and packs it with hdiutil (packageDmg would leave it unsigned, which Apple silicon
+            // refuses to run).
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage)
             packageName = "Estuary"
             packageVersion = appVersion
             description = "Matrix and WhatsApp chats in one inbox"
@@ -166,6 +167,14 @@ compose.desktop {
         }
     }
 }
+
+// Compose's createDistributable and packageAppImage both make the app's folder
+// (binaries/main/app), which packageDeb and packageRpm package and packageAppImageFile copies. When
+// a build asks for several of them (CI's Linux release), they run in this order, so none packages
+// the folder while another rewrites it: Gradle stops the build when the order is left to chance
+// ("implicit dependency"), and which order it picks varies from run to run.
+tasks.matching { it.name == "packageAppImage" }.configureEach { mustRunAfter("createDistributable") }
+tasks.matching { it.name == "packageDeb" || it.name == "packageRpm" }.configureEach { mustRunAfter("packageAppImage") }
 
 // One-file AppImage from Compose's AppImage folder (Linux): see AppImageTask.
 tasks.register<AppImageTask>("packageAppImageFile") {

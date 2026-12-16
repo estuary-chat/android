@@ -49,7 +49,16 @@ EOF
 # 16 GB can run out with the Kotlin compiler beside it). The Kotlin bindings are read from that
 # same library (UniFFI reads Android's ELF as well as this computer's), copied out of the build so
 # the bindings task doesn't read another task's output; so no core is built for this computer.
-build() { gradle --no-daemon --console=plain "$@"; }
+# Maven Central now and then refuses a download for a moment (HTTP 409, 429, 5xx), failing the
+# build before anything compiles: a build that failed on a download is tried once more.
+run_gradle() { gradle --no-daemon --console=plain "$@"; }
+build() {
+    run_gradle "$@" 2>&1 | tee /tmp/gradle.log && return
+    grep -qiE 'could not (resolve|get|head|download)|received status code' /tmp/gradle.log || return 1
+    echo "A download failed; trying once more in a minute" >&2
+    sleep 60
+    run_gradle "$@"
+}
 build :android:cargoNdkBuildRelease
 rm -rf build/bindings-core && mkdir -p build/bindings-core
 cp android/build/generated/jniLibs/cargoNdkBuildRelease/arm64-v8a/libestuary_core.so build/bindings-core/

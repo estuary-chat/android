@@ -1,24 +1,40 @@
 package chat.estuary.platform
 
 import androidx.compose.runtime.Composable
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.util.Locale
 
 // Dates and times as the user's locale writes them, in their time zone. Calendar arithmetic is
-// common code (kotlinx-datetime); only the wording is the platform's.
+// common code (kotlinx-datetime); the wording is java.time's, or the platform's where it has its
+// own (Android's DateUtils and settings).
+
+private val timeFormatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+private val shortDateFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT)
+private val longDateFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)
+private val dateTimeFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+
+private fun local(epochMs: Long): ZonedDateTime = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault())
 
 /** Time of day: "14:05", "2:05 PM". */
-expect fun localTimeText(epochMs: Long): String
+fun localTimeText(epochMs: Long): String = local(epochMs).format(timeFormatter)
 
 /** Short date: "28/11/2026". */
-expect fun localShortDateText(epochMs: Long): String
+fun localShortDateText(epochMs: Long): String = local(epochMs).format(shortDateFormatter)
 
 /** Long date: "28 November 2026". */
-expect fun localLongDateText(epochMs: Long): String
+fun localLongDateText(epochMs: Long): String = local(epochMs).format(longDateFormatter)
 
 /** Short date and time: "28/11/2026, 14:05". */
-expect fun localDateTimeText(epochMs: Long): String
+fun localDateTimeText(epochMs: Long): String = local(epochMs).format(dateTimeFormatter)
 
 /** Short weekday: "Mon". */
-expect fun localWeekdayText(epochMs: Long): String
+fun localWeekdayText(epochMs: Long): String =
+    local(epochMs).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())
 
 /** Whether times are picked on a 24-hour clock (the system's setting where it has one). */
 @Composable

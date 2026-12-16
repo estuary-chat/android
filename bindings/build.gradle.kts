@@ -25,13 +25,8 @@ val rustWorkspace = rustWorkspaceDir()
 val rustSources = rustWorkspaceSources()
 val hostLibrary = hostLibraryFileName("estuary_core")
 
-// The core for this computer, in the dev profile: what the bindings are read from, and what the
-// desktop tests load. Its own target directory, so it runs alongside the Android build.
-// -Pestuary.hostCoreCalls=false builds it without the desktop's call media (the core's
-// desktop-calls feature): the same API, so the same bindings, without LiveKit's build and what it
-// needs (clang 21, ALSA, GLib, V4L). The release builds (CI) read the bindings from that; a
-// desktop app run on that core can't make calls.
-val hostCoreCalls = providers.gradleProperty("estuary.hostCoreCalls").map { it != "false" }.orElse(true)
+// The core for this computer, in the dev profile: what the bindings are read from locally, and what
+// the desktop tests load. Its own target directory, so it runs alongside the Android build.
 val cargoHostBuild = tasks.register<CargoHostBuildTask>("cargoHostBuild") {
     group = "rust"
     description = "Builds the Rust core for this computer."
@@ -41,7 +36,6 @@ val cargoHostBuild = tasks.register<CargoHostBuildTask>("cargoHostBuild") {
     cargoPackage.set("estuary-core")
     cargoProfile.set("dev")
     locked.set(true)
-    defaultFeatures.set(hostCoreCalls)
     libraryFileName.set(hostLibrary)
     outputDir.set(layout.buildDirectory.dir("rust/host"))
 }
@@ -62,8 +56,8 @@ val cargoHostReleaseBuild = tasks.register<CargoHostBuildTask>("cargoHostRelease
     outputDir.set(layout.buildDirectory.dir("rust/host-release"))
 }
 
-// Which build of the core the bindings are read from. Every build exports the same API (with or
-// without the desktop's call media, dev or release, any platform), so they're the same bindings:
+// Which build of the core the bindings are read from. Every build exports the same API (dev or
+// release, any platform), so they're the same bindings (checked byte for byte):
 // - by default the dev-profile core above (local builds and the desktop tests);
 // - with -Pestuary.desktopCore=release, the release core the desktop installers carry, so a
 //   release builds the core once (release.yml's desktop builds);
